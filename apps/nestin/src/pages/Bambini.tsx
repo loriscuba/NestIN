@@ -1,13 +1,19 @@
 import { useState } from 'react';
-import { PAY_META, SECTIONS, eur2, initials, rettaOf } from '@nestin/shared';
+import { PAY_META, SECTIONS, eur2, initials } from '@nestin/shared';
+import { Link } from 'react-router-dom';
 import { useStore } from '../store';
+import { DEFAULT_MONTH, buildLines, monthOf } from '../billing';
 
 export function Bambini() {
-  const { kids, pay, role, courses, enrollments, toggleEnroll } = useStore();
+  const { kids, pay, role, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
   const [q, setQ] = useState('');
   const [selId, setSelId] = useState<number | null>(null);
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
   const sel = kids.find((k) => k.id === selId);
+  const mine = sel ? enrollments[sel.id] ?? [] : [];
+  const preview = sel ? buildLines(sel, mine, courses, school, monthOf(DEFAULT_MONTH).label) : null;
+  /** Altri bambini con almeno un corso, da cui copiare l'iscrizione (es. fratelli) */
+  const donors = sel ? kids.filter((k) => k.id !== sel.id && (enrollments[k.id] ?? []).length > 0) : [];
 
   return (
     <section className="split">
@@ -19,7 +25,10 @@ export function Bambini() {
             <span className={`avatar ${k.sec}`} style={{ width: 48, height: 48, fontSize: 17 }}>{initials(k.name)}</span>
             <span style={{ display: 'flex', flexDirection: 'column' }}>
               <b>{k.name}</b>
-              <span className="muted small">{SECTIONS[k.sec].name} · {k.eta}</span>
+              <span className="muted small">
+                {SECTIONS[k.sec].name} · {k.eta}
+                {role === 'segreteria' && (enrollments[k.id] ?? []).length > 0 && ` · ${(enrollments[k.id] ?? []).length} ${(enrollments[k.id] ?? []).length === 1 ? 'corso' : 'corsi'}`}
+              </span>
             </span>
           </button>
         ))}
@@ -44,26 +53,50 @@ export function Bambini() {
             <div>
               <div className="label">Corsi</div>
               {role === 'segreteria' ? (
-                <div className="row wrap" style={{ gap: 8, marginTop: 6 }}>
-                  {courses.map((c) => {
-                    const on = (enrollments[sel.id] ?? []).includes(c.id);
-                    return (
-                      <button key={c.id} className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggleEnroll(sel.id, c.id)}>
-                        {c.name} · {eur2(c.price)}
+                <>
+                  <div className="row wrap" style={{ gap: 8, marginTop: 6 }}>
+                    {courses.map((c) => {
+                      const on = mine.includes(c.id);
+                      return (
+                        <button key={c.id} className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggleEnroll(sel.id, c.id)}>
+                          {on ? '✓ ' : '+ '}{c.name} · {eur2(c.price)}
+                        </button>
+                      );
+                    })}
+                    {courses.length === 0 && <span className="muted">Nessun corso a listino.</span>}
+                  </div>
+                  <div className="row wrap small" style={{ gap: 8, marginTop: 10 }}>
+                    {courses.length > 0 && (
+                      <button className="btn ghost small" onClick={() => replaceEnroll(sel.id, mine.length === courses.length ? [] : courses.map((c) => c.id))}>
+                        {mine.length === courses.length ? 'Togli tutti' : 'Tutti i corsi'}
                       </button>
-                    );
-                  })}
-                  {courses.length === 0 && <span className="muted">Nessun corso a listino.</span>}
-                </div>
+                    )}
+                    {donors.length > 0 && (
+                      <select
+                        className="input" style={{ width: 'auto' }} value=""
+                        onChange={(e) => { if (e.target.value) replaceEnroll(sel.id, enrollments[Number(e.target.value)] ?? []); }}
+                        aria-label="Copia i corsi da un altro bambino"
+                      >
+                        <option value="">Copia i corsi da…</option>
+                        {donors.map((k) => <option key={k.id} value={k.id}>{k.name} ({(enrollments[k.id] ?? []).length})</option>)}
+                      </select>
+                    )}
+                    <Link to="/corsi" state={{ assign: mine }} className="muted">Assegna a più bambini</Link>
+                  </div>
+                </>
               ) : (
                 <div>{courses.filter((c) => (enrollments[sel.id] ?? []).includes(c.id)).map((c) => `${c.name} (${String(c.hours).replace('.', ',')} h/sett.)`).join(', ') || 'Nessun corso'}</div>
               )}
             </div>
-            {role === 'segreteria' && (
+            {role === 'segreteria' && preview && (
               <div>
-                <div className="label">Totale mensile</div>
-                {eur2(rettaOf(sel) + courses.filter((c) => (enrollments[sel.id] ?? []).includes(c.id)).reduce((a, c) => a + c.price, 0))}
-                <span className="muted small"> · retta {eur2(rettaOf(sel))} + corsi</span>
+                <div className="label">Anteprima fattura di {monthOf(DEFAULT_MONTH).label}</div>
+                <div className="invoice-preview small" style={{ marginTop: 6 }}>
+                  {preview.lines.map((l, i) => (
+                    <div key={i} className="row"><span>{l.desc}</span><b>{eur2(l.amount)}</b></div>
+                  ))}
+                  <div className="row" style={{ borderTop: '1px solid var(--line)', paddingTop: 6, marginTop: 2 }}><b>Totale</b><b>{eur2(preview.total)}</b></div>
+                </div>
               </div>
             )}
             {role === 'segreteria' && (

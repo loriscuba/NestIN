@@ -43,3 +43,6 @@
 @media (max-width: 900px) {
   .course-form, .export-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.assign-sec { display: flex; flex-direction: column; gap: 8px; }
+.invoice-preview { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: var(--cream); }
+.invoice-preview .row { justify-content: space-between; }
