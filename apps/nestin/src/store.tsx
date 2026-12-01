@@ -38,6 +38,10 @@ interface Store {
   removeCourse: (id: number) => void;
   enrollments: Record<number, number[]>;
   toggleEnroll: (kidId: number, courseId: number) => void;
+  /** Assegna (on) o toglie (off) in un colpo solo uno o più corsi a uno o più bambini */
+  setEnroll: (kidIds: number[], courseIds: number[], on: boolean) => void;
+  /** Rimpiazza i corsi di un bambino con quelli indicati */
+  replaceEnroll: (kidId: number, courseIds: number[]) => void;
   payers: Record<number, Payer>;
   school: SchoolBilling;
   setSchool: (s: SchoolBilling) => void;
@@ -120,6 +124,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const cur = e[kidId] ?? [];
           return { ...e, [kidId]: cur.includes(courseId) ? cur.filter((c) => c !== courseId) : [...cur, courseId] };
         }),
+      setEnroll: (kidIds, courseIds, on) =>
+        setEnrollments((e) => {
+          const next = { ...e };
+          for (const k of kidIds) {
+            const cur = next[k] ?? [];
+            next[k] = on ? [...cur, ...courseIds.filter((c) => !cur.includes(c))] : cur.filter((c) => !courseIds.includes(c));
+          }
+          return next;
+        }),
+      replaceEnroll: (kidId, courseIds) => setEnrollments((e) => ({ ...e, [kidId]: [...courseIds] })),
       payers,
       school, setSchool,
       invoices,

@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { SECTIONS, SECTION_IDS, eur, eur2, num, type Course } from '@nestin/shared';
 import { useStore } from '../store';
+import { AssegnaCorsi } from './AssegnaCorsi';
 
 const EMPTY = { name: '', price: '', hours: '', desc: '' };
 /** Settimane medie in un mese, per il costo orario indicativo. */
@@ -12,6 +14,19 @@ export function Corsi() {
   const [form, setForm] = useState(EMPTY);
   const [editId, setEditId] = useState<number | null>(null);
   const [filter, setFilter] = useState<number | 'tutti'>('tutti');
+  const [assignIds, setAssignIds] = useState<number[]>([]);
+  const assignRef = useRef<HTMLDivElement>(null);
+  const { state } = useLocation() as { state: { assign?: number[] } | null };
+  /** Arrivando dalla scheda di un bambino si apre subito l'assegnazione rapida */
+  useEffect(() => {
+    if (!state?.assign) return;
+    setAssignIds(state.assign);
+    assignRef.current?.scrollIntoView({ block: 'start' });
+  }, [state]);
+  const quickAssign = (id: number) => {
+    setAssignIds([id]);
+    assignRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const enrolled = (cid: number) => kids.filter((k) => (enrollments[k.id] ?? []).includes(cid));
   const monthly = courses.reduce((a, c) => a + enrolled(c.id).length * c.price, 0);
@@ -28,7 +43,7 @@ export function Corsi() {
     reset();
   };
 
-  const listCols = 'minmax(0,3fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,2fr)';
+  const listCols = 'minmax(0,3fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,2.8fr)';
   const shownKids = filter === 'tutti' ? kids : enrolled(filter);
 
   return (
@@ -50,8 +65,9 @@ export function Corsi() {
             <span>{enrolled(c.id).length}</span>
             <span>{eur(enrolled(c.id).length * c.price)}</span>
             <span className="row" style={{ justifySelf: 'end', gap: 6 }}>
+              <button className="btn" style={{ padding: '0 14px', fontSize: 14 }} onClick={() => quickAssign(c.id)} aria-label={`Assegna ${c.name} ai bambini`}>Assegna</button>
               <button className="btn outline" style={{ padding: '0 14px', fontSize: 14 }} onClick={() => startEdit(c)}>Modifica</button>
-              <button className="btn ghost" style={{ fontSize: 14, color: 'var(--bad-fg)' }} onClick={() => { removeCourse(c.id); if (editId === c.id) reset(); }} aria-label={`Elimina ${c.name}`}>Elimina</button>
+              <button className="btn ghost" style={{ fontSize: 14, color: 'var(--bad-fg)' }} onClick={() => { removeCourse(c.id); setAssignIds((ids) => ids.filter((x) => x !== c.id)); if (editId === c.id) reset(); }} aria-label={`Elimina ${c.name}`}>Elimina</button>
             </span>
           </div>
         ))}
@@ -69,6 +85,8 @@ export function Corsi() {
           </div>
         </div>
       </div>
+
+      <AssegnaCorsi ref={assignRef} courseIds={assignIds} setCourseIds={setAssignIds} />
 
       <div className="card">
         <div className="row between wrap">
