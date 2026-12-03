@@ -14,6 +14,8 @@ export interface Kid {
   ingresso: string;
   /** Iscritto solo ai corsi (es. corso di inglese): in fattura niente retta di sezione */
   soloCorsi?: boolean;
+  /** Aggiunto da una fattura XML del gestionale (si può rimuovere da Fatturazione) */
+  importato?: boolean;
 }
 
 export interface Notice {

@@ -58,13 +58,16 @@ export function useCloudCatalog(
     if (!teacher) return;
     let alive = true;
     fetchKids().then((k) => { if (alive) { apply({ kids: k.kids }); onError(null); } },
-      () => onError('Supabase non risponde: lavoro sui dati di questo browser.'));
+      () => onError('Supabase non risponde: non riesco a leggere i dati. Riprova tra poco.'));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacher, cloud.userId]);
 
+  /** Rilegge tutto da Supabase (es. dopo aver aggiunto una famiglia da XML). */
+  const reloadRef = useRef<(() => Promise<void>) | null>(null);
+
   useEffect(() => {
-    if (!staff) { snap.current = null; return; }
+    if (!staff) { snap.current = null; reloadRef.current = null; return; }
     let alive = true;
     const loadCourses = async (kidIds: Set<number>) => {
       const c = await fetchCourses();
@@ -72,7 +75,7 @@ export function useCloudCatalog(
       snap.current = { ...c, kidIds };
       apply(c);
     };
-    (async () => {
+    const loadAll = async () => {
       try {
         const k = await fetchKids();
         if (!alive) return;
@@ -80,9 +83,11 @@ export function useCloudCatalog(
         await loadCourses(new Set(k.kids.map((x) => x.id)));
         onError(null);
       } catch {
-        onError('Supabase non risponde: lavoro sui dati di questo browser.');
+        onError('Supabase non risponde: non riesco a leggere i dati. Riprova tra poco.');
       }
-    })();
+    };
+    reloadRef.current = loadAll;
+    void loadAll();
     const off = subscribeTables('catalog', ['courses', 'enrollments'], () => {
       if (snap.current) loadCourses(snap.current.kidIds).catch(() => {});
     });
@@ -124,4 +129,6 @@ export function useCloudCatalog(
     })().catch(() => onError('Non sono riuscito a salvare corsi o iscrizioni su Supabase: riprova.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staff, courses, enrollments]);
+
+  return () => reloadRef.current?.() ?? Promise.resolve();
 }

@@ -27,7 +27,7 @@ export function Impostazioni() {
         </div>
         <div className="small muted">
           Le associazioni fatte nell’altro modo restano salvate: se torni indietro le ritrovi. Si assegnano in <Link to="/classi">Classi</Link>.
-          {c.source === 'admin' ? ' Salvato su Supabase.' : c.source === 'local' ? ' Demo: salvato in questo browser.' : ''}
+          {c.source === 'admin' ? ' Salvato su Supabase.' : c.source === 'local' ? ' Demo senza server: non viene salvato.' : ''}
         </div>
       </div>
     </div>

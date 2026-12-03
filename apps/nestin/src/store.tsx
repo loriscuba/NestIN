@@ -5,8 +5,8 @@ import {
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { buildInvoices, monthOf, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
-import { loadImports, saveImports, type ImportedInvoice, type LocalImports } from './importXml';
+import { buildInvoices, isAdmin, monthOf, supabase, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
+import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 
 export type Role = 'segreteria' | 'maestra';
@@ -53,10 +53,10 @@ interface Store {
   /** Annulla l'ultimo lotto emesso dell'anno (per correggere e rigenerare) */
   cancelInvoices: (monthKey: string) => void;
   canCancel: (monthKey: string) => boolean;
-  /** Crea famiglia, bambino e prestazioni da una fattura XML del gestionale (salvati solo in questo browser) */
-  importInvoice: (data: ImportedInvoice) => { kid: Kid; courses: Course[]; existing: boolean };
+  /** Crea famiglia, bambino e prestazioni da una fattura XML del gestionale (salvati su Supabase) */
+  importInvoice: (data: ImportedInvoice) => Promise<{ kid: Kid; courses: Course[]; existing: boolean }>;
   importedKidIds: number[];
-  removeImported: (kidId: number) => void;
+  removeImported: (kidId: number) => Promise<void>;
   /** Problema di collegamento con Supabase (null se tutto ok) */
   syncError: string | null;
 }
@@ -69,14 +69,13 @@ export function useStore(): Store {
   return c;
 }
 
-/** Stato in memoria (ricaricando si riparte dai dati finti), tranne le fatture emesse che sono condivise con NestApp. */
+/** Con l'accesso i dati arrivano da Supabase; nella demo senza server sono in memoria (ricaricando si riparte dai dati finti). Nel browser non si salva niente. */
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [demoRole, setRole] = useState<Role>('segreteria');
   /** Con l'accesso il ruolo lo decide l'account (Amministratore/Insegnante); nella demo senza accesso si sceglie dal menu. */
   const cloud = useCloud();
   const role: Role = cloud.role === 'staff' ? (cloud.staffRole === 'admin' ? 'segreteria' : 'maestra') : demoRole;
-  const [imports, setImports] = useState<LocalImports>(loadImports);
-  const [kids, setKids] = useState<Kid[]>(() => [...INITIAL_KIDS, ...imports.kids]);
+  const [kids, setKids] = useState<Kid[]>(INITIAL_KIDS);
   const [pay, setPay] = useState(INITIAL_PAY);
   const [reminded, setReminded] = useState<Record<number, boolean>>({});
   const [attGen, setAttGen] = useState(false);
@@ -86,23 +85,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState(INITIAL_NOTICES);
   const [diary, setDiary] = useState(INITIAL_DIARY);
   const [diaryFlags, setDiaryFlags] = useState(INITIAL_DIARY_FLAGS);
-  const [courses, setCourses] = useState<Course[]>(() => [...INITIAL_COURSES, ...imports.courses]);
-  const [enrollments, setEnrollments] = useState<Record<number, number[]>>(() => ({ ...INITIAL_ENROLLMENTS, ...imports.enrollments }));
-  const [payers, setPayers] = useState<Record<number, Payer>>(() => ({ ...INITIAL_PAYERS, ...imports.payers }));
-  /** Dati di chi emette le fatture: salvati nel browser, condivisi con NestApp. */
+  const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
+  const [enrollments, setEnrollments] = useState<Record<number, number[]>>(INITIAL_ENROLLMENTS);
+  const [payers, setPayers] = useState<Record<number, Payer>>(INITIAL_PAYERS);
+  /** Dati di chi emette le fatture: su Supabase, condivisi con NestApp. */
   const { school, setSchool } = useSchoolBilling();
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
   const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices();
   const [catError, setCatError] = useState<string | null>(null);
-  /** Gestore collegato: anagrafica, listino e iscrizioni da Supabase (i dati importati da XML restano solo nel browser). */
+  /** Personale collegato: anagrafica, listino e iscrizioni da Supabase (nel browser non si salva niente). */
   const applyCloud = (c: Partial<CloudCatalog>) => {
-    const byId = <T extends { id: number }>(a: T[], b: T[]) => [...a, ...b.filter((x) => !a.some((y) => y.id === x.id))];
-    if (c.kids) setKids(byId(c.kids, imports.kids));
-    if (c.payers) setPayers({ ...c.payers, ...imports.payers });
-    if (c.courses) setCourses(byId(c.courses, imports.courses));
-    if (c.enrollments) setEnrollments({ ...c.enrollments, ...imports.enrollments });
+    if (c.kids) setKids(c.kids);
+    if (c.payers) setPayers(c.payers);
+    if (c.courses) setCourses(c.courses);
+    if (c.enrollments) setEnrollments(c.enrollments);
   };
-  useCloudCatalog(courses, enrollments, applyCloud, setCatError);
+  const reloadCatalog = useCloudCatalog(courses, enrollments, applyCloud, setCatError);
+  /** Amministratore collegato: le famiglie importate da XML vanno scritte su Supabase. */
+  const cloudAdmin = isAdmin(cloud) && !!supabase;
 
   /** Ultimo numero di fattura usato nell'anno (la numerazione riparte a gennaio). */
   const lastSeq = (year: number): number =>
@@ -175,8 +175,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       canCancel,
-      importedKidIds: imports.kids.map((k) => k.id),
-      importInvoice: (data) => {
+      importedKidIds: kids.filter((k) => k.importato).map((k) => k.id),
+      importInvoice: async (data) => {
         const norm = (s: string) => s.trim().toLowerCase();
         // Prestazioni: riusa quelle del listino con lo stesso nome, altrimenti le crea.
         let nextCourseId = Math.max(1000, ...courses.map((c) => c.id)) + 1;
@@ -193,35 +193,55 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const existingKid = same ? kids.find((k) => k.id === Number(same[0])) : undefined;
         const kid: Kid = existingKid ?? {
           id: Math.max(1000, ...kids.map((k) => k.id)) + 1, sec: 'ocean', name: data.payer.name, eta: '—',
-          nota: '', contatto: data.payer.name, delega: '—', present: false, ingresso: '—', soloCorsi: true
+          nota: '', contatto: data.payer.name, delega: '—', present: false, ingresso: '—', soloCorsi: true, importato: true
         };
         const enr = [...new Set([...(enrollments[kid.id] ?? []), ...courseIds])];
+        if (cloudAdmin) {
+          // Tutto su Supabase: famiglia (intestatario), bambino, prestazioni, iscrizioni; poi si rilegge.
+          const sb = supabase!;
+          if (newCourses.length) {
+            const r = await sb.from('courses').upsert(newCourses.map((c) => ({ id: c.id, name: c.name, price: c.price, hours: c.hours, descr: c.desc })));
+            if (r.error) throw new Error('Non sono riuscito a salvare la prestazione su Supabase: riprova.');
+          }
+          if (!existingKid) {
+            const f = await sb.from('families').insert({ payer: data.payer }).select('id').single();
+            if (f.error) throw new Error('Non sono riuscito a salvare la famiglia su Supabase: riprova.');
+            const { id, sec, name, present: _p, ingresso: _i, ...info } = kid;
+            const k = await sb.from('kids').insert({ id, sec, name, family_id: f.data.id, info });
+            if (k.error) throw new Error('Non sono riuscito a salvare il bambino su Supabase: riprova.');
+          }
+          const e = await sb.from('enrollments').upsert(courseIds.map((c) => ({ kid_id: kid.id, course_id: c })), { ignoreDuplicates: true });
+          if (e.error) throw new Error('Non sono riuscito a salvare le iscrizioni su Supabase: riprova.');
+          await reloadCatalog();
+          return { kid, courses: used, existing: !!existingKid };
+        }
+        // Demo senza server: solo in memoria.
         setCourses((cs) => [...cs, ...newCourses]);
         setEnrollments((e) => ({ ...e, [kid.id]: enr }));
         if (!existingKid) { setKids((ks) => [...ks, kid]); setPayers((ps) => ({ ...ps, [kid.id]: data.payer })); }
-        const imp: LocalImports = {
-          kids: existingKid ? imports.kids : [...imports.kids, kid],
-          payers: existingKid ? imports.payers : { ...imports.payers, [kid.id]: data.payer },
-          courses: [...imports.courses, ...newCourses],
-          enrollments: { ...imports.enrollments, [kid.id]: enr }
-        };
-        setImports(imp); saveImports(imp);
         return { kid, courses: used, existing: !!existingKid };
       },
-      removeImported: (kidId) => {
-        const imp: LocalImports = {
-          ...imports,
-          kids: imports.kids.filter((k) => k.id !== kidId),
-          payers: Object.fromEntries(Object.entries(imports.payers).filter(([k]) => Number(k) !== kidId)),
-          enrollments: Object.fromEntries(Object.entries(imports.enrollments).filter(([k]) => Number(k) !== kidId))
-        };
-        setImports(imp); saveImports(imp);
+      removeImported: async (kidId) => {
+        if (cloudAdmin) {
+          const sb = supabase!;
+          const k = await sb.from('kids').select('family_id').eq('id', kidId).maybeSingle();
+          const del = await sb.from('kids').delete().eq('id', kidId);
+          if (del.error) { setCatError('Non sono riuscito a rimuovere la famiglia da Supabase: riprova.'); return; }
+          // La famiglia creata dall'import se ne va con il suo unico bambino.
+          const fam = k.data?.family_id;
+          if (fam != null) {
+            const others = await sb.from('kids').select('id').eq('family_id', fam);
+            if (!others.error && !others.data.length) await sb.from('families').delete().eq('id', fam);
+          }
+          await reloadCatalog();
+          return;
+        }
         setKids((ks) => ks.filter((k) => k.id !== kidId));
         setEnrollments((e) => { const n = { ...e }; delete n[kidId]; return n; });
       },
       syncError: invError ?? catError
     }),
-    [role, kids, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, imports, invError, catError]
+    [role, kids, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, catError, cloudAdmin]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

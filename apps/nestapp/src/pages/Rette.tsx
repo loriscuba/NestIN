@@ -11,7 +11,7 @@ async function downloadPdf(inv: Invoice, school: SchoolBilling) {
 export function Rette() {
   const { child, paid, pay, invoices, newInvoices, markInvoicesSeen } = useStore();
   const [busy, setBusy] = useState<string | null>(null);
-  /** Dati di chi fattura: da Supabase se la famiglia ha fatto l'accesso, altrimenti dal browser. */
+  /** Dati di chi fattura: da Supabase se la famiglia ha fatto l'accesso, altrimenti quelli di esempio. */
   const { school } = useSchoolBilling();
   const month = monthOf(DEFAULT_MONTH);
   const current = invoices.find((i) => i.monthKey === DEFAULT_MONTH);

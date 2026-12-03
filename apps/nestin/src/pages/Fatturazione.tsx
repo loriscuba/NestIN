@@ -222,7 +222,7 @@ function ImportCard() {
     if (!f) return;
     try {
       const data = parseFatturaXml(await f.text());
-      const r = importInvoice(data);
+      const r = await importInvoice(data);
       setMsg({ ok: true, text: `${r.existing ? 'Famiglia già presente' : 'Aggiunta la famiglia'} ${data.payer.name} (CF ${data.payer.cf}) con ${r.courses.map((c) => `${c.name} ${eur2(c.price)}/mese`).join(', ')}. Ora scegli un mese non ancora fatturato e genera le fatture: la sua avrà solo la prestazione, senza retta.` });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'File non valido.' });
@@ -234,7 +234,7 @@ function ImportCard() {
       <div className="row between wrap">
         <div>
           <h2>Aggiungi famiglia da una fattura del gestionale</h2>
-          <div className="muted small">Carica l'XML di una fattura già emessa: NestIN crea l'anagrafica del cliente e la prestazione con il suo prezzo. I dati restano solo in questo browser.</div>
+          <div className="muted small">Carica l'XML di una fattura già emessa: NestIN crea l'anagrafica del cliente e la prestazione con il suo prezzo. I dati vengono salvati su Supabase.</div>
         </div>
         <label className="btn outline" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
           Carica fattura XML
@@ -245,7 +245,7 @@ function ImportCard() {
       {imported.map((k) => (
         <div key={k.id} className="row between wrap small" style={{ gap: 8 }}>
           <span><b>{k.name}</b> · CF {payers[k.id]?.cf} · {payers[k.id]?.address}, {payers[k.id]?.cap} {payers[k.id]?.city} ({payers[k.id]?.prov}) · {(enrollments[k.id] ?? []).map((id) => courses.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}</span>
-          <button className="btn ghost" style={{ fontSize: 14, color: 'var(--bad-fg)' }} onClick={() => removeImported(k.id)}>Rimuovi</button>
+          <button className="btn ghost" style={{ fontSize: 14, color: 'var(--bad-fg)' }} onClick={() => void removeImported(k.id)}>Rimuovi</button>
         </div>
       ))}
     </div>

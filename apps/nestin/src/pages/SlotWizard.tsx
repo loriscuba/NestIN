@@ -136,13 +136,17 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const plan = useMemo(() => planSlots({ dates, ranges, mins, gap }), [dates, ranges, mins, gap]);
   const perDay = useMemo(() => planSlots({ dates: ['x'], ranges, mins, gap }).length, [ranges, mins, gap]);
   const mine = existing.filter((s) => s.teacherId === teacherId);
-  const fresh = plan.filter((p) => !mine.some((s) => overlaps({ ...p, mins }, s)));
-  const skipped = plan.length - fresh.length;
+  /** Orari della disponibilità ancora liberi per questa maestra. */
+  const free = plan.filter((p) => !mine.some((s) => overlaps({ ...p, mins }, s)));
+  const skipped = plan.length - free.length;
 
   const targetClass = tgt.startsWith('class:') ? cls.classes.find((c) => c.id === Number(tgt.slice(6))) : undefined;
   const targetKids = targetClass ? targetClass.kidIds : myKids;
   const firstKid = kids.find((k) => targetKids.includes(k.id));
   const sec = targetClass?.sec ?? firstKid?.sec ?? 'farm';
+  /** Regola: uno slot per bambino. Si usano i primi orari liberi, in ordine di giorno e ora. */
+  const fresh = free.slice(0, targetKids.length);
+  const unused = free.length - fresh.length;
   const targetLabel = targetClass ? `la classe ${targetClass.name}` : `tutti i bambini assegnati a ${teacherName}`;
 
   const create = () => {
@@ -151,7 +155,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
       ...(targetClass ? { classId: targetClass.id } : { kidIds: [...myKids] })
     }));
     onCreate(drafts);
-    setDone(`Creati ${drafts.length} slot per ${targetLabel}${skipped ? ` (${skipped} saltati perché già occupati)` : ''}. Le famiglie li vedono subito in NestApp.`);
+    setDone(`Creati ${drafts.length} slot (uno per bambino) per ${targetLabel}. Le famiglie li vedono subito in NestApp.`);
     setDates([]); setStep(0);
   };
 
@@ -170,7 +174,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
     </div>,
     <div key="t" className="stack" style={{ gap: 8 }}>
       <Duration mins={mins} setMins={setMins} gap={gap} setGap={setGap} />
-      <div className="badge info" style={{ alignSelf: 'flex-start' }}>{perDay} slot per giorno</div>
+      <div className="badge info" style={{ alignSelf: 'flex-start' }}>fino a {perDay} colloqui al giorno</div>
     </div>,
     <div key="p" className="stack" style={{ gap: 8 }}>
       {myClasses.map((c) => (
@@ -186,10 +190,11 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
       {!myClasses.length && !myKids.length && <div className="small muted">Questa maestra non ha ancora classi o bambini: l’Amministratore li assegna in Classi.</div>}
     </div>,
     <div key="r" className="stack" style={{ gap: 8 }}>
-      <div><b>{fresh.length} slot</b> da {mins} min per {targetLabel}, in {dates.length} {dates.length === 1 ? 'giorno' : 'giorni'}.</div>
+      <div><b>{fresh.length} slot</b> da {mins} min, uno per ognuno dei {targetKids.length} bambini ({targetLabel}).</div>
+      {unused > 0 && <div className="small muted">Bastano i primi orari: altri {unused} orari della tua disponibilità restano liberi e non vengono creati.</div>}
       {skipped > 0 && <div className="small muted">{skipped} orari saltati perché {teacherName} ha già uno slot in quel momento.</div>}
       {fresh.length > 0 && fresh.length < targetKids.length && (
-        <div className="xml-warn">Ci sono {targetKids.length} bambini e solo {fresh.length} slot: alcune famiglie non troveranno posto.</div>
+        <div className="xml-warn">Ci sono {targetKids.length} bambini ma solo {fresh.length} orari liberi: aggiungi giorni o allarga gli orari per avere uno slot per ogni bambino.</div>
       )}
       <div className="stack" style={{ gap: 4 }}>
         {[...new Set(fresh.map((p) => p.date))].map((d) => (

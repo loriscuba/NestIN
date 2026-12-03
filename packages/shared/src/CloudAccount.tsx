@@ -5,7 +5,7 @@ const ROLE_LABEL = { staff: 'Gestore', family: 'Famiglia', other: 'Account senza
 
 /**
  * Pulsante "Accedi" con il pannello di login a Supabase, usato da NestIN e NestApp.
- * Senza login l'app continua a funzionare con i dati di questo browser.
+ * Senza login l'app continua a funzionare con i dati di esempio.
  */
 export function CloudAccount({ who, align = 'right' }: { who: 'gestore' | 'famiglia'; align?: 'left' | 'right' }) {
   const cloud = useCloud();
@@ -63,7 +63,7 @@ export function Login({ who }: { who: 'gestore' | 'famiglia' }) {
       <input className="input" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       {(err || cloud.error) && <div className="badge bad" style={{ whiteSpace: 'normal' }}>{err ?? cloud.error}</div>}
       <button className="btn primary" disabled={busy}>{busy ? 'Accesso…' : 'Accedi'}</button>
-      {who === 'famiglia' && <div className="muted" style={{ fontSize: 13 }}>Senza accesso l’app funziona lo stesso, con i dati salvati in questo browser.</div>}
+      {who === 'famiglia' && <div className="muted" style={{ fontSize: 13 }}>Senza accesso vedi solo dati di esempio: niente viene salvato.</div>}
     </form>
   );
 }

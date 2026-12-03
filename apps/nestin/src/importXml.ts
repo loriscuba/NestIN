@@ -46,13 +46,3 @@ export function parseFatturaXml(text: string): ImportedInvoice {
   if (!services.length) throw new Error('Nel file non trovo prestazioni da importare.');
   return { numero: txt(doc, 'Numero'), data: txt(doc, 'Data'), payer, services };
 }
-
-/** Dati aggiunti a mano o importati: restano solo in questo browser (mai nel codice pubblicato). */
-export interface LocalImports { kids: Kid[]; payers: Record<number, Payer>; courses: Course[]; enrollments: Record<number, number[]> }
-const KEY = 'nestin.imports.v1';
-export const EMPTY_IMPORTS: LocalImports = { kids: [], payers: {}, courses: [], enrollments: {} };
-export const loadImports = (): LocalImports => {
-  try { const raw = localStorage.getItem(KEY); if (raw) return { ...EMPTY_IMPORTS, ...JSON.parse(raw) }; } catch { /* ignore */ }
-  return EMPTY_IMPORTS;
-};
-export const saveImports = (v: LocalImports) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* ignore */ } };
