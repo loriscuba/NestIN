@@ -5,6 +5,10 @@ import '@nestin/shared/theme.css';
 import './app.css';
 import { StoreProvider } from './store';
 import { App } from './App';
+import { registerSw } from './push';
+
+// Service worker: rende l'app installabile e riceve le notifiche (solo in produzione, non in sviluppo).
+if (import.meta.env.PROD) window.addEventListener('load', () => void registerSw());
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

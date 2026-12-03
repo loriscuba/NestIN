@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'react';
+import { enablePush, permission, prefetchVapid, pushSupport } from './push';
+
+const DISMISS_KEY = 'nestapp.notify.later.v1';
+const LATER_DAYS = 7;
+/** Apre il popup da altri punti dell'app (es. dopo una prenotazione). */
+export const openNotifyPrompt = () => window.dispatchEvent(new Event('nestapp:notify'));
+
+/** true se conviene proporre le notifiche (non ancora attivate e non bloccate). */
+export const notifyWanted = (): boolean => {
+  const sup = pushSupport();
+  return sup === 'ios-install' || (sup === 'ok' && permission() === 'default');
+};
+
+/**
+ * Popup "Vuoi un promemoria 2 giorni prima del colloquio?".
+ * Compare da solo alla prima apertura dopo l'accesso (e di nuovo dopo 7 giorni se si sceglie "Non ora").
+ * Su iPhone in Safari spiega prima come aggiungere l'app alla schermata Home: senza, iOS non manda notifiche.
+ */
+export function NotifyPrompt() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const sup = pushSupport();
+
+  useEffect(() => {
+    if (pushSupport() === 'ok') prefetchVapid();
+    let later = 0;
+    try { later = Number(localStorage.getItem(DISMISS_KEY) || 0); } catch { /* ignore */ }
+    if (notifyWanted() && Date.now() - later > LATER_DAYS * 86400000) {
+      const t = setTimeout(() => setOpen(true), 800);
+      return () => clearTimeout(t);
+    }
+  }, []);
+  useEffect(() => {
+    const on = () => { setMsg(null); setOpen(true); };
+    window.addEventListener('nestapp:notify', on);
+    return () => window.removeEventListener('nestapp:notify', on);
+  }, []);
+
+  if (!open) return null;
+  const later = () => { try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch { /* ignore */ } setOpen(false); };
+  const enable = async () => {
+    setBusy(true);
+    const err = await enablePush();
+    setBusy(false);
+    setMsg(err ? { ok: false, text: err } : { ok: true, text: 'Fatto! Riceverete un promemoria 2 giorni prima del colloquio.' });
+    if (!err) setTimeout(() => setOpen(false), 1800);
+  };
+
+  return (
+    <div className="sheet-back" role="dialog" aria-modal="true" aria-labelledby="notify-title" onClick={(e) => { if (e.target === e.currentTarget) later(); }}>
+      <div className="sheet">
+        <div style={{ fontSize: 34 }} aria-hidden>🔔</div>
+        <h2 id="notify-title">Attivate le notifiche?</h2>
+        {sup === 'ios-install' ? (
+          <>
+            <div>Su iPhone le notifiche arrivano solo se NestApp è sulla schermata Home. Ci vuole un attimo:</div>
+            <ol className="ios-steps">
+              <li>Toccate <b>Condividi</b> (il quadrato con la freccia in su) in basso in Safari.</li>
+              <li>Scegliete <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>.</li>
+              <li>Aprite NestApp dall’icona sulla Home e toccate <b>Attiva notifiche</b>.</li>
+            </ol>
+            <button className="pbtn primary" onClick={later}>Ho capito</button>
+          </>
+        ) : sup === 'unsupported' ? (
+          <>
+            <div>Questo browser non riceve notifiche. Provate con Chrome su Android, o su iPhone con l’app aggiunta alla schermata Home.</div>
+            <button className="pbtn primary" onClick={later}>Ok</button>
+          </>
+        ) : (
+          <>
+            <div>Vi avvisiamo <b>2 giorni prima del colloquio</b> e quando la maestra conferma la vostra prenotazione. Niente pubblicità.</div>
+            {msg && <div className={`badge ${msg.ok ? 'ok' : 'bad'}`} role="status" style={{ whiteSpace: 'normal' }}>{msg.text}</div>}
+            <button className="pbtn primary" disabled={busy} onClick={enable}>{busy ? 'Attivo…' : 'Attiva notifiche'}</button>
+            <button className="pbtn outline" onClick={later}>Non ora</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

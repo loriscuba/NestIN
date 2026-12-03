@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, CloudAccount, DEMO_DATE, SECTIONS, firstName } from '@nestin/shared';
+import { BrandMark, SECTIONS, classOfKid, cloudConfigured, firstName, useClasses, useClassesCloud, useCloud } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -8,51 +9,89 @@ import { Avvisi } from './pages/Avvisi';
 import { AvvisoDettaglio } from './pages/AvvisoDettaglio';
 import { Rette } from './pages/Rette';
 import { Colloqui } from './pages/Colloqui';
+import { CodeLogin, AccountMenu, DEMO_KEY } from './pages/Accesso';
+import { NotifyPrompt } from './NotifyPrompt';
+import { syncPush } from './push';
 
-const TABS = [
-  { to: '/', label: 'Oggi' },
-  { to: '/menu', label: 'Menù' },
-  { to: '/avvisi', label: 'Avvisi' },
-  { to: '/rette', label: 'Rette' }
+/**
+ * Sezioni dell'app genitori. Per ora è visibile SOLO "Colloqui": le altre sono pronte ma nascoste.
+ * Per riattivarne una basta mettere `visible: true`.
+ */
+const SECTIONS_APP = [
+  { to: '/', label: 'Colloqui', element: <Colloqui />, visible: true },
+  { to: '/oggi', label: 'Oggi', element: <Oggi />, visible: false },
+  { to: '/menu', label: 'Menù', element: <Menu />, visible: false },
+  { to: '/avvisi', label: 'Avvisi', element: <Avvisi />, visible: false },
+  { to: '/rette', label: 'Rette', element: <Rette />, visible: false }
+];
+const HIDDEN_SUBPAGES = [
+  { to: '/assenza', element: <Assenza />, parent: '/oggi' },
+  { to: '/avvisi/:id', element: <AvvisoDettaglio />, parent: '/avvisi' }
 ];
 
 export function App() {
-  const { child, newInvoices } = useStore();
+  const cloud = useCloud();
+  useClassesCloud();
+  const [demo, setDemo] = useState(() => { try { return sessionStorage.getItem(DEMO_KEY) === '1'; } catch { return false; } });
+  const family = cloud.role === 'family';
+  useEffect(() => { if (family) void syncPush(); }, [family, cloud.userId]);
+
+  // Con il collegamento attivo, il genitore entra solo con il codice della scuola (o guarda la demo).
+  if (cloudConfigured && cloud.role === 'loading') return <Shell><div className="phone-body"><div className="muted" style={{ margin: 'auto' }}>Caricamento…</div></div></Shell>;
+  if (cloudConfigured && !family && !demo) return <Shell><CodeLogin onDemo={() => setDemo(true)} /></Shell>;
+  return <Main demo={!family} onExitDemo={() => { try { sessionStorage.removeItem(DEMO_KEY); } catch { /* ignore */ } setDemo(false); }} />;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return <div className="stage"><div className="phone">{children}</div></div>;
+}
+
+function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
+  const { child, kids, selectChild, newInvoices } = useStore();
+  const cls = useClasses();
+  const myClass = classOfKid(cls, child.id);
+  const tabs = SECTIONS_APP.filter((s) => s.visible);
+  const visibleTo = new Set(tabs.map((t) => t.to));
   return (
-    <div className="stage">
-      <div className="phone">
-        <header className="phone-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <BrandMark height={48} />
-          <CloudAccount who="famiglia" />
-        </header>
-        <div className="phone-hero">
-          <h1>Ciao, famiglia di {firstName(child.name)}</h1>
-          <div className="row" style={{ gap: 8 }}>
-            <span className={`badge ${child.sec}`}>Sezione {SECTIONS[child.sec].name}</span>
-            <span style={{ fontSize: 14, color: '#d5ddec' }}>{DEMO_DATE}</span>
+    <Shell>
+      <header className="phone-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <BrandMark height={48} />
+        <AccountMenu demo={demo} onExitDemo={onExitDemo} />
+      </header>
+      <div className="phone-hero">
+        <h1>Ciao, famiglia di {firstName(child.name)}</h1>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <span className={`badge ${child.sec}`}>{myClass ? `Classe ${myClass.name}` : `Sezione ${SECTIONS[child.sec].name}`}</span>
+          {demo && <span style={{ fontSize: 14, color: '#d5ddec' }}>Demo con dati di esempio</span>}
+        </div>
+        {kids.length > 1 && (
+          <div className="row wrap" style={{ gap: 8, marginTop: 4 }} role="group" aria-label="Scegli il bambino">
+            {kids.map((k) => (
+              <button key={k.id} className={`pchip${k.id === child.id ? ' on' : ''}`} style={{ minHeight: 36 }} aria-pressed={k.id === child.id} onClick={() => selectChild(k.id)}>
+                {firstName(k.name)}
+              </button>
+            ))}
           </div>
-        </div>
-        <div className="phone-body">
-          <Routes>
-            <Route path="/" element={<Oggi />} />
-            <Route path="/assenza" element={<Assenza />} />
-            <Route path="/menu" element={<Menu />} />
-            <Route path="/avvisi" element={<Avvisi />} />
-            <Route path="/avvisi/:id" element={<AvvisoDettaglio />} />
-            <Route path="/colloqui" element={<Colloqui />} />
-            <Route path="/rette" element={<Rette />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </div>
-        <nav className="tabs" aria-label="Sezioni app">
-          {TABS.map((t) => (
+        )}
+      </div>
+      <div className="phone-body">
+        <Routes>
+          {SECTIONS_APP.filter((s) => s.visible).map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
+          {HIDDEN_SUBPAGES.filter((p) => visibleTo.has(p.parent)).map((p) => <Route key={p.to} path={p.to} element={p.element} />)}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </div>
+      {tabs.length > 1 && (
+        <nav className="tabs" aria-label="Sezioni app" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+          {tabs.map((t) => (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
               {t.label}
               {t.to === '/rette' && newInvoices.length > 0 && <span className="tab-dot" aria-label="Nuova fattura" />}
             </NavLink>
           ))}
         </nav>
-      </div>
-    </div>
+      )}
+      {!demo && <NotifyPrompt />}
+    </Shell>
   );
 }

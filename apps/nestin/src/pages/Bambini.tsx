@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { PAY_META, SECTIONS, eur2, initials } from '@nestin/shared';
 import { Link } from 'react-router-dom';
 import { useStore } from '../store';
+import { FamilyCode } from '../FamilyCode';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
@@ -99,6 +100,7 @@ export function Bambini() {
                 </div>
               </div>
             )}
+            <FamilyCode kidId={sel.id} kidName={sel.name} />
             {role === 'segreteria' && (
               <div>
                 <div className="label">Retta di ottobre</div>

@@ -30,3 +30,14 @@ body { background: #e9e3d5; }
 .inv-row .pbtn { width: auto; min-height: 44px; padding: 0 16px; font-size: 14px; }
 .inv-new { animation: inv-in 1.6s ease-out; }
 @keyframes inv-in { from { background: var(--warn-bg); } to { background: transparent; } }
+
+/* Accesso con codice */
+.code-input { font-size: 26px; letter-spacing: 4px; text-align: center; font-weight: 700; text-transform: uppercase; min-height: 60px; }
+.linkish { border: 0; background: transparent; color: var(--navy); font-weight: 700; text-decoration: underline; min-height: 44px; font-size: 14px; }
+
+/* Popup notifiche */
+.sheet-back { position: absolute; inset: 0; background: rgba(23, 48, 94, 0.45); display: flex; align-items: flex-end; z-index: 60; }
+.sheet { background: #fff; width: 100%; border-radius: 24px 24px 0 0; padding: 24px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+.sheet h2 { font-size: 22px; }
+.phone { position: relative; }
+.ios-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }

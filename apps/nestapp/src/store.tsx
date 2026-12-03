@@ -5,6 +5,9 @@ interface Absence { day: string; reason: string }
 
 interface Store {
   child: Kid;
+  /** Figli della famiglia collegata (più di uno: si sceglie in alto) */
+  kids: Kid[];
+  selectChild: (id: number) => void;
   diary: DiaryEntry[];
   diaryFlags: DiaryFlags;
   notices: Notice[];
@@ -34,7 +37,10 @@ export function useStore(): Store {
 export function StoreProvider({ children }: { children: ReactNode }) {
   /** Famiglia collegata a Supabase: il suo bambino; altrimenti la famiglia demo. */
   const cloud = useCloud();
-  const childId = cloud.role === 'family' && cloud.kidIds.length ? cloud.kidIds[0] : DEMO_CHILD_ID;
+  const familyKids = cloud.role === 'family' && cloud.kidIds.length ? cloud.kidIds : [DEMO_CHILD_ID];
+  const kids = INITIAL_KIDS.filter((k) => familyKids.includes(k.id));
+  const [picked, setPicked] = useState<number | null>(null);
+  const childId = picked != null && familyKids.includes(picked) ? picked : familyKids[0];
   const child = INITIAL_KIDS.find((k) => k.id === childId) ?? INITIAL_KIDS.find((k) => k.id === DEMO_CHILD_ID)!;
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [absence, setAbsence] = useState<Absence | null>(null);
@@ -51,6 +57,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Store>(
     () => ({
       child,
+      kids: kids.length ? kids : [child],
+      selectChild: setPicked,
       diary: INITIAL_DIARY[child.id] ?? [],
       diaryFlags: INITIAL_DIARY_FLAGS[child.id] ?? NO_DIARY_FLAGS,
       notices: INITIAL_NOTICES.filter((n) => noticeVisibleTo(n.target, child.sec)),
@@ -65,7 +73,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       newInvoices,
       markInvoicesSeen: () => setSeen(invoices.map((i) => i.monthKey))
     }),
-    [child, done, absence, paid, invoices, seen]
+    [child, familyKids.join(','), done, absence, paid, invoices, seen]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

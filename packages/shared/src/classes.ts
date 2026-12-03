@@ -51,7 +51,7 @@ const loadLocal = (): ClassesState => {
 /** Stato unico per tutta l'app (più pagine, stessi dati). */
 let state: ClassesState = loadLocal();
 /** 'local' = browser; 'admin' / 'teacher' = dati da Supabase. */
-let source = 'local' as 'local' | 'admin' | 'teacher';
+let source = 'local' as 'local' | 'admin' | 'teacher' | 'family';
 let teachers: Teacher[] = DEMO_TEACHERS;
 let cloudError = null as string | null;
 const listeners = new Set<() => void>();
@@ -69,13 +69,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
-async function fetchCloud(role: 'admin' | 'teacher', userId: string, myName?: string) {
+async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, myName?: string) {
   const sb = supabase!;
+  // La famiglia (NestApp) vede solo le classi dei propri figli: niente maestre né impostazioni.
+  const none = Promise.resolve({ data: [] as { teacher_id: string; class_id: number | null; kid_id: number | null }[], error: null });
   const [c, ck, tl, p] = await Promise.all([
     sb.from('classes').select('id, name, sec').order('id'),
     sb.from('class_kids').select('class_id, kid_id'),
-    sb.from('teacher_links').select('teacher_id, class_id, kid_id'),
-    sb.from('school_prefs').select('teacher_assign').eq('id', 1).maybeSingle()
+    role === 'family' ? none : sb.from('teacher_links').select('teacher_id, class_id, kid_id'),
+    role === 'family' ? Promise.resolve({ data: null, error: null }) : sb.from('school_prefs').select('teacher_assign').eq('id', 1).maybeSingle()
   ]);
   for (const r of [c, ck, tl, p]) if (r.error) throw r.error;
   const classes: SchoolClass[] = c.data!.map((r) => ({
@@ -83,7 +85,7 @@ async function fetchCloud(role: 'admin' | 'teacher', userId: string, myName?: st
     kidIds: ck.data!.filter((x) => x.class_id === r.id).map((x) => x.kid_id)
   }));
   const links: TeacherLink[] = tl.data!.map((r) => ({ teacherId: r.teacher_id, classId: r.class_id ?? undefined, kidId: r.kid_id ?? undefined }));
-  let list: Teacher[] = [{ id: userId, name: myName || 'Io' }];
+  let list: Teacher[] = role === 'family' ? [] : [{ id: userId, name: myName || 'Io' }];
   if (role === 'admin') {
     const s = await sb.from('staff').select('user_id, name, email, role, active').order('name');
     if (s.error) throw s.error;
@@ -92,10 +94,15 @@ async function fetchCloud(role: 'admin' | 'teacher', userId: string, myName?: st
   return { state: { mode: (p.data?.teacher_assign ?? 'class') as AssignMode, classes, links }, teachers: list };
 }
 
-/** Da montare una volta (App di NestIN): collega le classi a Supabase quando il personale ha fatto l'accesso. */
+/**
+ * Da montare una volta (App di NestIN e di NestApp): collega le classi a Supabase quando il personale
+ * o una famiglia hanno fatto l'accesso.
+ */
 export function useClassesCloud() {
   const cloud = useCloud();
-  const role = cloud.role === 'staff' && supabase ? (cloud.staffRole === 'admin' ? 'admin' : 'teacher') : null;
+  const role = !supabase ? null
+    : cloud.role === 'staff' ? (cloud.staffRole === 'admin' ? 'admin' : 'teacher')
+      : cloud.role === 'family' ? 'family' : null;
   useEffect(() => {
     if (!role || !cloud.userId) {
       if (source !== 'local') { source = 'local'; teachers = DEMO_TEACHERS; state = loadLocal(); cloudError = null; emit(); }
