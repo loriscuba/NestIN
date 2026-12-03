@@ -53,6 +53,10 @@ const d2 = (n: number): string => n.toFixed(2);
 const progressivo = (inv: Invoice): string => (Number(inv.date.slice(2, 4)) * 100000 + inv.seq).toString(36).toUpperCase().padStart(5, '0').slice(-5);
 export const xmlFileName = (inv: Invoice, s: SchoolBilling): string => `IT${s.piva}_${progressivo(inv)}.xml`;
 
+/**
+ * Stessa struttura degli XML esportati dal gestionale di P.E. Savona (namespace di default sulla radice,
+ * xmlns="" su Header e Body): il Portale Azienda non legge la variante con prefisso p:.
+ */
 /** Fattura elettronica ordinaria FPR12 (versione 1.2) verso un privato senza P. IVA. */
 export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
   const [nome, ...rest] = inv.payer.name.split(' ');
@@ -78,8 +82,8 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
       </DatiRiepilogo>`).join('');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<p:FatturaElettronica versione="FPR12" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2 http://www.fatturapa.gov.it/export/fatturazione/sdi/fatturapa/v1.2/Schema_del_file_xml_FatturaPA_versione_1.2.xsd">
-  <FatturaElettronicaHeader>
+<FatturaElettronica xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" versione="FPR12" xmlns="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2">
+  <FatturaElettronicaHeader xmlns="">
     <DatiTrasmissione>
       <IdTrasmittente>
         <IdPaese>IT</IdPaese>
@@ -127,7 +131,7 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
       </Sede>
     </CessionarioCommittente>
   </FatturaElettronicaHeader>
-  <FatturaElettronicaBody>
+  <FatturaElettronicaBody xmlns="">
     <DatiGenerali>
       <DatiGeneraliDocumento>
         <TipoDocumento>TD01</TipoDocumento>
@@ -154,7 +158,7 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
       </DettaglioPagamento>
     </DatiPagamento>
   </FatturaElettronicaBody>
-</p:FatturaElettronica>
+</FatturaElettronica>
 `;
 }
 
