@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { SCHOOL_BILLING_DEFAULT } from './data';
 import type { SchoolBilling } from './types';
+import { isLive, subscribeTables, supabase, useCloud } from './cloud';
 
 /**
  * Dati di chi emette le fatture (cedente/prestatore). Salvati in localStorage così
@@ -26,20 +27,40 @@ export const loadSchool = (): SchoolBilling => {
   return SCHOOL_BILLING_DEFAULT;
 };
 
+/** Dati di chi fattura: da Supabase quando si è collegati (li modifica solo il gestore), altrimenti dal browser. */
 export function useSchoolBilling() {
+  const cloud = useCloud();
+  const live = isLive(cloud);
   const [school, setState] = useState<SchoolBilling>(loadSchool);
+  const writeLocal = (s: SchoolBilling) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ } };
   useEffect(() => {
     const on = (e: StorageEvent) => { if (e.key === KEY || e.key === null) setState(loadSchool()); };
     window.addEventListener('storage', on);
     return () => window.removeEventListener('storage', on);
   }, []);
+  useEffect(() => {
+    if (!live || !supabase) return;
+    let alive = true;
+    const fetchOne = async () => {
+      const { data } = await supabase!.from('school_settings').select('data').eq('id', 1).maybeSingle();
+      if (!alive || !data) return;
+      const s: SchoolBilling = { ...SCHOOL_BILLING_DEFAULT, ...(data.data as Partial<SchoolBilling>) };
+      setState(s);
+      if (cloud.role === 'staff') writeLocal(s);
+    };
+    void fetchOne();
+    const off = subscribeTables('school', ['school_settings'], () => void fetchOne());
+    return () => { alive = false; off(); };
+  }, [live, cloud.role, cloud.userId]);
   const setSchool = (s: SchoolBilling) => {
     setState(s);
-    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ }
+    writeLocal(s);
+    if (cloud.role === 'staff' && supabase) {
+      void supabase.from('school_settings').upsert({ id: 1, data: s, updated_at: new Date().toISOString() });
+    }
   };
   return { school, setSchool };
 }
-
 
 /** Partita IVA italiana: 11 cifre con cifra di controllo. */
 export function validPiva(p: string): boolean {

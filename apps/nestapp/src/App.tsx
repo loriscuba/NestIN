@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, DEMO_DATE, SECTIONS, firstName } from '@nestin/shared';
+import { BrandMark, CloudAccount, DEMO_DATE, SECTIONS, firstName } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -21,7 +21,10 @@ export function App() {
   return (
     <div className="stage">
       <div className="phone">
-        <header className="phone-head"><BrandMark height={48} /></header>
+        <header className="phone-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <BrandMark height={48} />
+          <CloudAccount who="famiglia" />
+        </header>
         <div className="phone-hero">
           <h1>Ciao, famiglia di {firstName(child.name)}</h1>
           <div className="row" style={{ gap: 8 }}>

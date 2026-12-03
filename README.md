@@ -8,10 +8,12 @@ Piattaforma per la gestione di Asili Nido e Scuole Materne, divisa in due applic
 | **NestApp** | Genitori (mobile) | `apps/nestapp` | 5174 |
 | `@nestin/shared` | Tipi, dati finti, tema grafico | `packages/shared` | – |
 
-> **Stato: demo con dati finti.** Nessun database né backend: lo stato vive in memoria
-> (ricaricando la pagina si riparte da zero). Fanno eccezione colloqui e fatture emesse, salvati nel `localStorage`
-> del browser: con NestIN e NestApp aperte nello stesso browser e sullo stesso indirizzo (es. GitHub Pages)
-> le due schede si aggiornano a vicenda in tempo reale. In locale (porte 5173/5174) sono origini diverse e non si vedono.
+> **Stato: demo con dati finti, collegata a Supabase.** Senza login le app funzionano come prima: dati di esempio
+> in memoria, e colloqui e fatture emesse nel `localStorage` del browser (NestIN e NestApp aperte nello stesso browser
+> sullo stesso indirizzo si aggiornano a vicenda). Con il pulsante **☁ Accedi**:
+> - il **gestore** (NestIN) legge e salva su Supabase fatture, listino corsi, iscrizioni e dati di fatturazione;
+> - la **famiglia** (NestApp) vede solo le proprie fatture, da qualsiasi dispositivo e in tempo reale.
+> Se Supabase non risponde si torna ai dati del browser. Dettagli e regole di accesso in [`supabase/README.md`](supabase/README.md).
 > Cliente di riferimento per la demo: Asilo G.B. Vadone, Quiliano (SV).
 
 ## Demo online
@@ -28,6 +30,7 @@ Prima volta: in *Settings → Pages* del repository scegliere **Source: GitHub A
 
 ```bash
 npm install
+cp .env.example .env.local   # opzionale: collega le app in locale a Supabase
 npm run dev:nestin    # http://localhost:5173
 npm run dev:nestapp   # http://localhost:5174
 npm run build         # build di produzione di entrambe

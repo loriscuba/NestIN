@@ -7,6 +7,7 @@ import {
 } from '@nestin/shared';
 import { buildInvoices, monthOf, useIssuedInvoices, type Invoice } from '@nestin/shared';
 import { loadImports, saveImports, type ImportedInvoice, type LocalImports } from './importXml';
+import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 
 export type Role = 'segreteria' | 'maestra';
 
@@ -56,6 +57,8 @@ interface Store {
   importInvoice: (data: ImportedInvoice) => { kid: Kid; courses: Course[]; existing: boolean };
   importedKidIds: number[];
   removeImported: (kidId: number) => void;
+  /** Problema di collegamento con Supabase (null se tutto ok) */
+  syncError: string | null;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -86,7 +89,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Dati di chi emette le fatture: salvati nel browser, condivisi con NestApp. */
   const { school, setSchool } = useSchoolBilling();
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
-  const { invoices, save: setInvoices } = useIssuedInvoices();
+  const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices();
+  const [catError, setCatError] = useState<string | null>(null);
+  /** Gestore collegato: anagrafica, listino e iscrizioni da Supabase (i dati importati da XML restano solo nel browser). */
+  const applyCloud = (c: Partial<CloudCatalog>) => {
+    const byId = <T extends { id: number }>(a: T[], b: T[]) => [...a, ...b.filter((x) => !a.some((y) => y.id === x.id))];
+    if (c.kids) setKids(byId(c.kids, imports.kids));
+    if (c.payers) setPayers({ ...c.payers, ...imports.payers });
+    if (c.courses) setCourses(byId(c.courses, imports.courses));
+    if (c.enrollments) setEnrollments({ ...c.enrollments, ...imports.enrollments });
+  };
+  useCloudCatalog(courses, enrollments, applyCloud, setCatError);
 
   /** Ultimo numero di fattura usato nell'anno (la numerazione riparte a gennaio). */
   const lastSeq = (year: number): number =>
@@ -202,9 +215,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImports(imp); saveImports(imp);
         setKids((ks) => ks.filter((k) => k.id !== kidId));
         setEnrollments((e) => { const n = { ...e }; delete n[kidId]; return n; });
-      }
+      },
+      syncError: invError ?? catError
     }),
-    [role, kids, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, imports]
+    [role, kids, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, imports, invError, catError]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
