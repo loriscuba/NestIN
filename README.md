@@ -49,9 +49,13 @@ Selettore "Accedi come" in alto a destra: **Segreteria** vede tutto, **Maestra**
 
 ## NestApp (genitori)
 
-Oggi (presenza e diario), segnalazione assenza, Menù, Avvisi con azione (prenota, autorizza), Rette con pagamento simulato
-e **fatture scaricabili in PDF** (mese precedente e mese corrente appena emesso dalla segreteria).
-Gli avvisi sono filtrati per sezione del figlio.
+Per ora è visibile **solo la Prenotazione colloqui** (le altre sezioni sono pronte ma nascoste: `SECTIONS_APP` in
+`apps/nestapp/src/App.tsx`). Il genitore vede gli orari liberi della maestra del figlio, prenota e aspetta la conferma.
+
+- Accesso con il **codice famiglia** dato dalla scuola (generato in NestIN, scheda del bambino); resta salvato sul telefono.
+- **Notifiche**: popup per attivarle, promemoria 2 giorni prima del colloquio e avviso alla conferma della maestra.
+- Installabile (manifest + service worker): su iPhone *Condividi → Aggiungi alla schermata Home*.
+- Senza codice si può aprire la demo con i dati di esempio.
 
 ## Struttura
 

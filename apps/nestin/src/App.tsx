@@ -1,5 +1,6 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { BrandMark, CloudAccount, DEMO_DATE, useClassesCloud, useCloud } from '@nestin/shared';
+import { useState } from 'react';
+import { BrandMark, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
 import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
@@ -29,6 +30,9 @@ export function App() {
   const visible = ITEMS.filter((i) => i.roles.includes(role));
   const current = ITEMS.find((i) => i.path === pathname) ?? ITEMS[0];
   const allowed = visible.some((i) => i.path === current.path);
+  /** Si entra solo dopo l'accesso; la modalità demo è possibile solo se il server non risponde. */
+  const [demo, setDemo] = useState(isDemoMode);
+  if (!staffLogged && !demo) return <LoginScreen onDemo={() => setDemo(true)} />;
 
   return (
     <>
@@ -52,7 +56,12 @@ export function App() {
                 </select>
               </label>
             )}
-            <CloudAccount who="gestore" />
+            {staffLogged ? <CloudAccount who="gestore" /> : (
+              <button type="button" className="btn outline" style={{ minHeight: 40, padding: '0 16px' }}
+                onClick={() => { leaveDemoMode(); setDemo(false); }}>
+                Esci dalla demo
+              </button>
+            )}
           </div>
         </div>
       </header>

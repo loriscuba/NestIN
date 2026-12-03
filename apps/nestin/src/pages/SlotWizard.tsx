@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  DEMO_TODAY, SECTIONS, classesOfTeacher, fmtDate, kidsOfTeacher, overlaps, planSlots,
+  meetingsToday, SECTIONS, classesOfTeacher, fmtDate, kidsOfTeacher, overlaps, planSlots,
   type ClassesState, type Kid, type MeetingSlot, type SlotDraft
 } from '@nestin/shared';
 
@@ -19,11 +19,13 @@ const monthLabel = (y: number, m: number) =>
 
 /** Calendario del mese: si toccano i giorni in cui la maestra è disponibile. */
 function DayPicker({ dates, setDates }: { dates: string[]; setDates: (d: string[]) => void }) {
-  const [ym, setYm] = useState(() => { const [y, m] = DEMO_TODAY.split('-').map(Number); return { y, m: m - 1 }; });
+  /** Con i dati su Supabase la data vera, nella demo la data di esempio. */
+  const TODAY = meetingsToday();
+  const [ym, setYm] = useState(() => { const [y, m] = TODAY.split('-').map(Number); return { y, m: m - 1 }; });
   const { y, m } = ym;
   const n = daysIn(y, m);
   const lead = weekday(y, m, 1);
-  const open = (d: number) => iso(y, m, d) > DEMO_TODAY;
+  const open = (d: number) => iso(y, m, d) > TODAY;
   const toggle = (day: string) => setDates(dates.includes(day) ? dates.filter((x) => x !== day) : [...dates, day].sort());
   const shift = (k: number) => setYm(({ y, m }) => { const t = y * 12 + m + k; return { y: Math.floor(t / 12), m: t % 12 }; });
   /** Tutti i (lunedì, martedì…) ancora disponibili del mese, oppure li toglie se c'erano già tutti. */

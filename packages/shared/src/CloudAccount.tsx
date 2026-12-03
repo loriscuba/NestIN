@@ -38,7 +38,7 @@ export function CloudAccount({ who, align = 'right' }: { who: 'gestore' | 'famig
   );
 }
 
-function Login({ who }: { who: 'gestore' | 'famiglia' }) {
+export function Login({ who }: { who: 'gestore' | 'famiglia' }) {
   const cloud = useCloud();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -55,7 +55,7 @@ function Login({ who }: { who: 'gestore' | 'famiglia' }) {
       <strong>{who === 'gestore' ? 'Accesso personale' : 'Accesso famiglia'}</strong>
       <div className="muted" style={{ fontSize: 14 }}>
         {who === 'gestore'
-          ? 'Accedi con il tuo account di Amministratore o Insegnante: vedi le sezioni del tuo ruolo e i dati si salvano online.'
+          ? 'Accedi con il tuo account di Amministratore o Insegnante.'
           : 'Con l’accesso vedi le fatture della tua famiglia da qualsiasi dispositivo.'}
       </div>
       <input className="input" type={who === 'gestore' ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" spellCheck={false}
@@ -63,7 +63,7 @@ function Login({ who }: { who: 'gestore' | 'famiglia' }) {
       <input className="input" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       {(err || cloud.error) && <div className="badge bad" style={{ whiteSpace: 'normal' }}>{err ?? cloud.error}</div>}
       <button className="btn primary" disabled={busy}>{busy ? 'Accesso…' : 'Accedi'}</button>
-      <div className="muted" style={{ fontSize: 13 }}>Senza accesso l’app funziona lo stesso, con i dati salvati in questo browser.</div>
+      {who === 'famiglia' && <div className="muted" style={{ fontSize: 13 }}>Senza accesso l’app funziona lo stesso, con i dati salvati in questo browser.</div>}
     </form>
   );
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
-  BOOKING_META, DEMO_TODAY, SECTIONS, SECTION_IDS, useMeetings,
+  BOOKING_META, DEMO_TEACHERS, meetingsToday, SECTIONS, SECTION_IDS, loadMeTeacher, saveMeTeacher, slotOfTeacher,
+  useClasses, useCloud, useMeetings,
   type BookingStatus, type MeetingSlot, type SectionId
 } from '@nestin/shared';
 import { useStore } from '../store';
@@ -9,7 +10,8 @@ import { useStore } from '../store';
  * Agenda colloqui per le insegnanti: vista settimana o mese delle prenotazioni
  * che i genitori fanno da NestApp. Legge gli stessi slot della pagina Colloqui
  * (useMeetings), quindi una prenotazione nuova compare subito anche qui.
- * L'Insegnante vede solo le sezioni che le sono assegnate, l'Amministratore tutte.
+ * L'Insegnante vede solo i suoi colloqui (slotOfTeacher: slot creati da lei o delle sue
+ * classi), l'Amministratore tutti, con un filtro per maestra.
  */
 
 type View = 'settimana' | 'mese';
@@ -37,33 +39,37 @@ const endTime = (s: MeetingSlot) => {
 const statusOf = (s: MeetingSlot): BookingStatus | 'libero' =>
   !s.booking || s.booking.status === 'rifiutato' ? (s.booking ? 'rifiutato' : 'libero') : s.booking.status;
 
-/**
- * Sezioni di cui l'Insegnante vede i colloqui. Finché le classi non sono assegnate
- * alle singole insegnanti (in arrivo), un'Insegnante vede tutte le sezioni e può filtrarle.
- */
-export function teacherSections(): SectionId[] {
-  return SECTION_IDS;
-}
-
 export function Agenda() {
+  /** Con i dati su Supabase la data vera, nella demo la data di esempio. */
+  const TODAY = meetingsToday();
   const { kids, role } = useStore();
   const { slots, setStatus } = useMeetings();
-  const allowedSecs = role === 'segreteria' ? SECTION_IDS : teacherSections();
+  const cloud = useCloud();
+  const cls = useClasses();
+  const admin = role === 'segreteria';
+  const loggedTeacher = cloud.role === 'staff' && cloud.staffRole === 'teacher' ? cloud.userId : undefined;
+  const [demoMe, setDemoMe] = useState(loadMeTeacher);
+  /** Amministratore: '' = tutte le maestre */
+  const [pick, setPick] = useState('');
+  const meId = admin ? pick : loggedTeacher ?? demoMe;
+  const mine = useMemo(() => (meId ? slots.filter((s) => slotOfTeacher(s, meId, cls)) : slots), [slots, meId, cls]);
+  const allowedSecs = SECTION_IDS.filter((id) => mine.some((s) => s.sec === id));
 
   const [view, setView] = useState<View>('settimana');
-  const [anchor, setAnchor] = useState(DEMO_TODAY);
+  const [anchor, setAnchor] = useState(TODAY);
   const [sec, setSec] = useState<SectionId | 'all'>('all');
   const [filter, setFilter] = useState<Filter>('prenotati');
   const [openId, setOpenId] = useState<number | null>(null);
 
-  const secs = sec === 'all' ? allowedSecs : allowedSecs.filter((s) => s === sec);
-  const visible = useMemo(() => slots.filter((s) => {
+  const curSec = sec !== 'all' && allowedSecs.includes(sec) ? sec : 'all';
+  const secs = curSec === 'all' ? allowedSecs : [curSec];
+  const visible = useMemo(() => mine.filter((s) => {
     if (!secs.includes(s.sec)) return false;
     const st = statusOf(s);
     if (filter === 'attesa') return st === 'attesa';
     if (filter === 'prenotati') return st === 'attesa' || st === 'confermato';
     return true;
-  }), [slots, secs, filter]);
+  }), [mine, secs, filter]);
 
   // Intervallo mostrato
   const start = view === 'settimana' ? monday(anchor) : monday(firstOfMonth(anchor));
@@ -83,9 +89,9 @@ export function Agenda() {
   const shownDays = view === 'settimana' ? days.filter((d, i) => i < 5 || byDay.has(d)) : days;
 
   const inRange = visible.filter((s) => s.date >= rangeFrom && s.date <= rangeTo);
-  const scope = slots.filter((s) => secs.includes(s.sec) && s.date >= rangeFrom && s.date <= rangeTo);
+  const scope = mine.filter((s) => secs.includes(s.sec) && s.date >= rangeFrom && s.date <= rangeTo);
   const count = (st: BookingStatus | 'libero') => scope.filter((s) => statusOf(s) === st).length;
-  const pendingAll = slots.filter((s) => secs.includes(s.sec) && s.booking?.status === 'attesa' && s.date >= DEMO_TODAY)
+  const pendingAll = mine.filter((s) => secs.includes(s.sec) && s.booking?.status === 'attesa' && s.date >= TODAY)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
   const label = view === 'settimana'
@@ -106,13 +112,28 @@ export function Agenda() {
       >
         <b>{s.time}</b>{' '}
         {st === 'libero' || st === 'rifiutato' ? <span className="muted">Libero</span> : <span>{kidName(s)}</span>}
-        {!compact && <span className="ag-ev-sub">{SECTIONS[s.sec].name} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}</span>}
+        {!compact && <span className="ag-ev-sub">{admin && !meId && s.teacherName ? `${s.teacherName} · ` : ''}{SECTIONS[s.sec].name} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}</span>}
       </button>
     );
   };
 
   return (
     <section className="stack">
+      {admin ? (
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className={`chip${pick === '' ? ' on' : ''}`} onClick={() => setPick('')}>Tutte le maestre</button>
+          {cls.teachers.map((t) => (
+            <button key={t.id} className={`chip${pick === t.id ? ' on' : ''}`} onClick={() => setPick(t.id)}>{t.name}</button>
+          ))}
+        </div>
+      ) : !loggedTeacher && (
+        <label className="row" style={{ gap: 8 }}>
+          <span className="label">Demo: stai usando NestIN come</span>
+          <select className="input" style={{ width: 'auto' }} value={demoMe} onChange={(e) => { setDemoMe(e.target.value); saveMeTeacher(e.target.value); }}>
+            {DEMO_TEACHERS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+      )}
       <div className="card ag-toolbar">
         <div className="row wrap between" style={{ gap: 12 }}>
           <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="Vista">
@@ -121,15 +142,15 @@ export function Agenda() {
           </div>
           <div className="row" style={{ gap: 6, alignItems: 'center' }}>
             <button className="btn outline ag-nav" aria-label="Periodo precedente" onClick={() => move(-1)}>‹</button>
-            <button className="btn outline" onClick={() => setAnchor(DEMO_TODAY)}>Oggi</button>
+            <button className="btn outline" onClick={() => setAnchor(TODAY)}>Oggi</button>
             <button className="btn outline ag-nav" aria-label="Periodo successivo" onClick={() => move(1)}>›</button>
             <h2 className="ag-label">{label}</h2>
           </div>
         </div>
         <div className="row wrap" style={{ gap: 12, alignItems: 'end' }}>
           <label className="label ag-field">Sezione
-            <select className="input" value={sec} onChange={(e) => setSec(e.target.value as SectionId | 'all')}>
-              {allowedSecs.length > 1 && <option value="all">{role === 'segreteria' ? 'Tutte le sezioni' : 'Tutte le mie sezioni'}</option>}
+            <select className="input" value={curSec === 'all' && allowedSecs.length === 1 ? allowedSecs[0] : curSec} onChange={(e) => setSec(e.target.value as SectionId | 'all')}>
+              {allowedSecs.length !== 1 && <option value="all">{admin && !meId ? 'Tutte le sezioni' : 'Tutte le mie sezioni'}</option>}
               {allowedSecs.map((id) => <option key={id} value={id}>{SECTIONS[id].name}</option>)}
             </select>
           </label>
@@ -153,7 +174,7 @@ export function Agenda() {
           {shownDays.map((d) => {
             const list = byDay.get(d) ?? [];
             return (
-              <div key={d} className={`ag-day${d === DEMO_TODAY ? ' today' : ''}`}>
+              <div key={d} className={`ag-day${d === TODAY ? ' today' : ''}`}>
                 <div className="ag-day-h">
                   <span className="small muted">{fmt(d, { weekday: 'short' })}</span>
                   <b>{fmt(d, { day: 'numeric', month: 'short' })}</b>
@@ -170,7 +191,7 @@ export function Agenda() {
             const list = byDay.get(d) ?? [];
             const out = d.slice(0, 7) !== rangeFrom.slice(0, 7);
             return (
-              <div key={d} className={`ag-cell${out ? ' out' : ''}${d === DEMO_TODAY ? ' today' : ''}`}>
+              <div key={d} className={`ag-cell${out ? ' out' : ''}${d === TODAY ? ' today' : ''}`}>
                 <button className="ag-num" onClick={() => { setAnchor(d); setView('settimana'); }} title="Apri la settimana">
                   {toDate(d).getUTCDate()}
                 </button>
@@ -196,6 +217,7 @@ export function Agenda() {
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
             <span className={`badge ${open.sec}`}>{SECTIONS[open.sec].name}</span>
+            {open.teacherName && <span className="badge navy-soft">{open.teacherName}</span>}
             {open.booking
               ? <span className={`badge ${BOOKING_META[open.booking.status].cls}`}>{BOOKING_META[open.booking.status].label}</span>
               : <span className="badge navy-soft">Libero</span>}
