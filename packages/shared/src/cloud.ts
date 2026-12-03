@@ -97,11 +97,11 @@ export const isLive = (c: CloudState): boolean => c.role === 'staff' || c.role =
 export const isAdmin = (c: CloudState): boolean => c.role === 'staff' && c.staffRole === 'admin';
 
 /** Utente del personale come lo vede l'Amministratore. */
-export interface StaffUser { user_id: string; email: string | null; name: string; role: StaffRole; active: boolean; created_at: string }
+export interface StaffUser { user_id: string; email: string | null; username: string | null; name: string; role: StaffRole; active: boolean; created_at: string }
 export type StaffAction =
   | { action: 'list' }
-  | { action: 'create'; email: string; name: string; role: StaffRole }
-  | { action: 'update'; userId: string; name?: string; role?: StaffRole }
+  | { action: 'create'; email: string; username?: string; name: string; role: StaffRole }
+  | { action: 'update'; userId: string; name?: string; username?: string; role?: StaffRole }
   | { action: 'setActive'; userId: string; active: boolean }
   | { action: 'resetPassword'; userId: string };
 
@@ -130,11 +130,26 @@ const italian = (msg: string): string =>
     : /fetch|network/i.test(msg) ? 'Supabase non risponde. Controlla la connessione.'
       : msg;
 
-/** Login con email e password. Restituisce un messaggio d'errore in italiano, oppure null. */
-export async function signIn(email: string, password: string): Promise<string | null> {
+/**
+ * Login con email (o, per il personale, nome utente) e password.
+ * Il nome utente passa dalla funzione "username-login", che trova l'email lato server.
+ * Restituisce un messaggio d'errore in italiano, oppure null.
+ */
+export async function signIn(login: string, password: string): Promise<string | null> {
   if (!supabase) return 'Collegamento a Supabase non configurato.';
+  const id = login.trim();
   try {
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (!id.includes('@')) {
+      const { data, error } = await supabase.functions.invoke('username-login', { body: { username: id, password } });
+      if (error) {
+        const ctx = (error as { context?: Response }).context;
+        try { const j = ctx ? await ctx.json() : null; if (j?.error) return j.error; } catch { /* ignore */ }
+        return italian(error.message);
+      }
+      const s = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+      return s.error ? italian(s.error.message) : null;
+    }
+    const { error } = await supabase.auth.signInWithPassword({ email: id, password });
     return error ? italian(error.message) : null;
   } catch (e) {
     return italian(String(e));

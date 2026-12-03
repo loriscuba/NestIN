@@ -22,6 +22,15 @@ function tempPassword(): string {
   return Array.from(bytes, (b) => chars[b % chars.length]).join('');
 }
 
+const USERNAME_RULE = 'Il nome utente va da 3 a 32 caratteri: lettere minuscole, cifre, punto, trattino o trattino basso.';
+/** null = nessun nome utente, false = non valido. */
+function cleanUsername(v: unknown): string | null | false {
+  if (v === undefined || v === null) return null;
+  const u = String(v).trim().toLowerCase();
+  if (!u) return null;
+  return /^[a-z0-9._-]{3,32}$/.test(u) ? u : false;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return fail('Metodo non consentito.', 405);
@@ -43,7 +52,7 @@ Deno.serve(async (req) => {
   const userId = typeof body.userId === 'string' ? body.userId : '';
 
   const list = async () => {
-    const { data, error } = await db.from('staff').select('user_id, email, name, role, active, created_at').order('created_at');
+    const { data, error } = await db.from('staff').select('user_id, email, username, name, role, active, created_at').order('created_at');
     if (error) throw error;
     return data;
   };
@@ -52,6 +61,11 @@ Deno.serve(async (req) => {
     const { count } = await db.from('staff').select('user_id', { count: 'exact', head: true })
       .eq('role', 'admin').eq('active', true).neq('user_id', exclude);
     return count ?? 0;
+  };
+
+  const usernameTaken = async (u: string, exclude = '') => {
+    const { data } = await db.from('staff').select('user_id').eq('username', u).neq('user_id', exclude || '00000000-0000-0000-0000-000000000000').maybeSingle();
+    return !!data;
   };
 
   try {
@@ -66,13 +80,16 @@ Deno.serve(async (req) => {
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("L'email non è valida.");
         if (!name) return fail('Scrivi nome e cognome.');
         if (!ROLES.includes(role)) return fail('Ruolo non valido.');
+        const username = cleanUsername(body.username);
+        if (username === false) return fail(USERNAME_RULE);
+        if (username && (await usernameTaken(username))) return fail('Questo nome utente è già usato.');
         const password = tempPassword();
         const created = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } });
         if (created.error || !created.data.user) {
           return fail(/already|registered|exists/i.test(created.error?.message ?? '')
             ? 'Esiste già un account con questa email.' : `Non riesco a creare l'utente: ${created.error?.message}`);
         }
-        const ins = await db.from('staff').insert({ user_id: created.data.user.id, email, name, role, active: true });
+        const ins = await db.from('staff').insert({ user_id: created.data.user.id, email, username, name, role, active: true });
         if (ins.error) { await db.auth.admin.deleteUser(created.data.user.id); throw ins.error; }
         return reply({ users: await list(), password });
       }
@@ -81,6 +98,12 @@ Deno.serve(async (req) => {
         if (!userId) return fail('Utente mancante.');
         const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
         if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim();
+        if (body.username !== undefined) {
+          const username = cleanUsername(body.username);
+          if (username === false) return fail(USERNAME_RULE);
+          if (username && (await usernameTaken(username, userId))) return fail('Questo nome utente è già usato.');
+          patch.username = username;
+        }
         if (body.role !== undefined) {
           if (!ROLES.includes(body.role as Role)) return fail('Ruolo non valido.');
           if (body.role !== 'admin' && (await otherActiveAdmins(userId)) === 0) return fail('Deve restare almeno un Amministratore attivo.');
