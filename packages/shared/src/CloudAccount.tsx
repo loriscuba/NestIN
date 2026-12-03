@@ -58,7 +58,8 @@ function Login({ who }: { who: 'gestore' | 'famiglia' }) {
           ? 'Accedi con il tuo account di Amministratore o Insegnante: vedi le sezioni del tuo ruolo e i dati si salvano online.'
           : 'Con l’accesso vedi le fatture della tua famiglia da qualsiasi dispositivo.'}
       </div>
-      <input className="input" type="email" autoComplete="username" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <input className="input" type={who === 'gestore' ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" spellCheck={false}
+        placeholder={who === 'gestore' ? 'Nome utente o email' : 'Email'} value={email} onChange={(e) => setEmail(e.target.value)} required />
       <input className="input" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       {(err || cloud.error) && <div className="badge bad" style={{ whiteSpace: 'normal' }}>{err ?? cloud.error}</div>}
       <button className="btn primary" disabled={busy}>{busy ? 'Accesso…' : 'Accedi'}</button>

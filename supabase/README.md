@@ -25,6 +25,8 @@ La mappa sezioni → ruoli dell'interfaccia è in `apps/nestin/src/permissions.t
 
 ## Gestione utenti
 
+Accesso con nome utente: funzione `functions/username-login` (trova l'email lato server, risposta uguale se il nome non esiste).
+
 Creare, cambiare ruolo, disattivare/riattivare e rigenerare la password passa dalla Edge Function
 `functions/admin-users` (chiave di servizio solo lato server). Controlla che chi chiama sia un Amministratore
 attivo e che resti sempre almeno un Amministratore attivo.

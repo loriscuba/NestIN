@@ -29,7 +29,7 @@ function UserAdmin({ myId }: { myId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   /** Password provvisoria appena generata, da comunicare alla persona. */
   const [secret, setSecret] = useState<{ who: string; password: string } | null>(null);
-  const [form, setForm] = useState({ name: '', email: '', role: 'teacher' as StaffRole });
+  const [form, setForm] = useState({ name: '', username: '', email: '', role: 'teacher' as StaffRole });
 
   const run = async (key: string, req: Parameters<typeof staffAdmin>[0], who?: string) => {
     setBusy(key); setErr(null);
@@ -45,7 +45,7 @@ function UserAdmin({ myId }: { myId: string }) {
   const create = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await run('create', { action: 'create', ...form }, `${form.name} (${form.email})`);
-    if (ok) setForm({ name: '', email: '', role: 'teacher' });
+    if (ok) setForm({ name: '', username: '', email: '', role: 'teacher' });
   };
 
   return (
@@ -66,7 +66,7 @@ function UserAdmin({ myId }: { myId: string }) {
           <div style={{ overflowX: 'auto' }}>
             <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ textAlign: 'left' }}><th>Nome</th><th>Email</th><th>Ruolo</th><th>Stato</th><th /></tr>
+                <tr style={{ textAlign: 'left' }}><th>Nome</th><th>Nome utente</th><th>Email</th><th>Ruolo</th><th>Stato</th><th /></tr>
               </thead>
               <tbody>
                 {users.map((u) => {
@@ -74,6 +74,15 @@ function UserAdmin({ myId }: { myId: string }) {
                   return (
                     <tr key={u.user_id} style={{ borderTop: '1px solid var(--line)', opacity: u.active ? 1 : 0.6 }}>
                       <td style={{ padding: '10px 8px 10px 0' }}><strong>{u.name || '—'}</strong>{me && <span className="muted"> (tu)</span>}</td>
+                      <td style={{ padding: '10px 8px' }}>
+                        <button className="btn ghost" disabled={!!busy} title="Cambia nome utente"
+                          onClick={() => {
+                            const v = window.prompt(`Nome utente di ${u.name} (vuoto per toglierlo)`, u.username ?? '');
+                            if (v !== null) void run(`user-${u.user_id}`, { action: 'update', userId: u.user_id, username: v });
+                          }}>
+                          {u.username ?? '—'}
+                        </button>
+                      </td>
                       <td style={{ padding: '10px 8px', wordBreak: 'break-all' }}>{u.email}</td>
                       <td style={{ padding: '10px 8px' }}>
                         <select className="input" style={{ minHeight: 40, width: 'auto' }} value={u.role} disabled={!!busy || !u.active}
@@ -114,6 +123,10 @@ function UserAdmin({ myId }: { myId: string }) {
           <label style={{ flex: '1 1 200px' }}>Nome e cognome
             <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           </label>
+          <label style={{ flex: '1 1 160px' }}>Nome utente (facoltativo)
+            <input className="input" value={form.username} autoCapitalize="none" spellCheck={false} placeholder="es. mrossi"
+              onChange={(e) => setForm({ ...form, username: e.target.value.toLowerCase() })} />
+          </label>
           <label style={{ flex: '1 1 240px' }}>Email
             <input className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
           </label>
@@ -125,7 +138,7 @@ function UserAdmin({ myId }: { myId: string }) {
           </label>
           <button className="btn primary" disabled={!!busy}>{busy === 'create' ? 'Creo…' : 'Crea utente'}</button>
         </div>
-        <div className="muted small">Viene generata una password provvisoria da comunicare alla persona.</div>
+        <div className="muted small">Viene generata una password provvisoria da comunicare alla persona. Si accede con l’email o con il nome utente.</div>
       </form>
     </>
   );
