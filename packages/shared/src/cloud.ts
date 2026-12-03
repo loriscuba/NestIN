@@ -127,7 +127,7 @@ export async function staffAdmin(req: StaffAction): Promise<{ users?: StaffUser[
 
 const italian = (msg: string): string =>
   /invalid login credentials/i.test(msg) ? 'Email o password non corrette.'
-    : /fetch|network/i.test(msg) ? 'Supabase non risponde. Controlla la connessione.'
+    : /fetch|network|failed to send/i.test(msg) ? 'Il server non risponde. Controlla la connessione e riprova.'
       : msg;
 
 /**
@@ -181,6 +181,48 @@ export function subscribeTables(name: string, tables: string[], onChange: () => 
   for (const table of tables) ch = ch.on('postgres_changes', { event: '*', schema: 'public', table }, onChange);
   ch.subscribe();
   return () => { void sb.removeChannel(ch); };
+}
+
+/** Messaggio d'errore in italiano scritto dalla funzione nel corpo della risposta. */
+async function fnError(error: { message: string }): Promise<string> {
+  const ctx = (error as { context?: Response }).context;
+  try { const j = ctx ? await ctx.json() : null; if (j?.error) return j.error; } catch { /* ignore */ }
+  return italian(error.message);
+}
+
+/**
+ * NestApp: accesso del genitore con il codice dato dalla scuola (es. "K7MQ-3XPA").
+ * La funzione "family-code-login" collega il telefono alla famiglia e apre la sessione,
+ * che resta salvata: il codice si scrive una volta sola. Restituisce un errore in italiano, oppure null.
+ */
+export async function signInWithCode(code: string): Promise<string | null> {
+  if (!supabase) return 'Collegamento non configurato.';
+  if (code.replace(/[^a-z0-9]/gi, '').length !== 8) return 'Il codice ha 8 caratteri, ad esempio K7MQ-3XPA.';
+  try {
+    const { data, error } = await supabase.functions.invoke('family-code-login', { body: { code } });
+    if (error) return fnError(error);
+    const s = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+    return s.error ? italian(s.error.message) : null;
+  } catch (e) {
+    return italian(String(e));
+  }
+}
+
+/** Codice NestApp di una famiglia, come lo vede l'Amministratore (il codice in chiaro solo appena generato). */
+export interface FamilyCodeStatus { kidId: number; familyId: number | null; createdAt: string | null; lastUsedAt: string | null }
+
+/** Amministratore: stato dei codici NestApp delle famiglie di questi bambini, o generazione di un codice nuovo. */
+export async function familyCodes(
+  req: { action: 'status'; kidIds: number[] } | { action: 'generate'; kidId: number }
+): Promise<{ status?: FamilyCodeStatus[]; code?: string; error?: string }> {
+  if (!supabase) return { error: 'Collegamento a Supabase non configurato.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('family-code', { body: req });
+    if (error) return { error: await fnError(error) };
+    return data;
+  } catch (e) {
+    return { error: italian(String(e)) };
+  }
 }
 
 /** true se il server Supabase risponde (una lettura senza login: torna vuota, ma senza errori). */

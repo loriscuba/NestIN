@@ -1,0 +1,108 @@
+// Notifiche push di NestApp ai genitori. Chiamata solo dal database (mai dal browser):
+// - action "reminders": ogni giorno (pg_cron, 18:00 ora italiana) avvisa le famiglie con un colloquio tra 2 giorni;
+// - action "status": quando la maestra conferma o rifiuta una prenotazione (trigger su meeting_slots).
+// - action "public-key": restituisce la chiave pubblica VAPID all'app (è pubblica per natura).
+// Chiavi VAPID e segreto di chiamata stanno nella tabella push_settings (solo chiave di servizio).
+// Le chiavi VAPID le genera questa funzione al primo uso: la privata non esce mai dal server.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+const json = (body: unknown, status = 200, withCors = false) =>
+  new Response(JSON.stringify(body), { status, headers: { ...(withCors ? cors : {}), 'Content-Type': 'application/json' } });
+const APP_URL = 'https://loriscuba.github.io/NestIN/nestapp/#/';
+const fmtDate = (iso: string) =>
+  new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+interface Slot { id: number; date: string; time: string; mins: number; teacher_name: string | null; booking_kid_id: number | null; booking_status: string | null }
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return json({ error: 'Metodo non consentito.' }, 405);
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch { /* vuoto */ }
+
+  const cfg = await db.from('push_settings').select('vapid_public, vapid_private, secret').eq('id', 1).single();
+  if (cfg.error) return json({ error: 'Configurazione push mancante.' }, 500);
+  let { vapid_public, vapid_private } = cfg.data as Record<string, string | null>;
+  if (!vapid_public || !vapid_private) {
+    const k = webpush.generateVAPIDKeys();
+    // Solo se nessun'altra chiamata le ha già create nel frattempo.
+    await db.from('push_settings').update({ vapid_public: k.publicKey, vapid_private: k.privateKey }).eq('id', 1).is('vapid_public', null);
+    const again = await db.from('push_settings').select('vapid_public, vapid_private').eq('id', 1).single();
+    vapid_public = again.data!.vapid_public; vapid_private = again.data!.vapid_private;
+  }
+  if (body.action === 'public-key') return json({ publicKey: vapid_public }, 200, true);
+  if (req.headers.get('x-push-secret') !== cfg.data.secret) return json({ error: 'Non autorizzato.' }, 401);
+  webpush.setVapidDetails('mailto:noreply@nestapp.invalid', vapid_public!, vapid_private!);
+
+  /** Manda la notifica a tutti i telefoni della famiglia del bambino; toglie le iscrizioni scadute. */
+  const sendToKid = async (kidId: number, payload: Record<string, string>) => {
+    const kid = await db.from('kids').select('name, family_id').eq('id', kidId).maybeSingle();
+    if (!kid.data?.family_id) return 0;
+    const fam = await db.from('families').select('user_id').eq('id', kid.data.family_id).maybeSingle();
+    if (!fam.data?.user_id) return 0;
+    const subs = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', fam.data.user_id);
+    let sent = 0;
+    for (const s of subs.data ?? []) {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify({ ...payload, url: APP_URL }), { TTL: 86400, urgency: 'normal' });
+        sent++;
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await db.from('push_subscriptions').delete().eq('id', s.id);
+        else console.error('push', code, (e as Error).message);
+      }
+    }
+    return sent;
+  };
+  const first = (name: string) => name.split(' ')[0];
+
+  try {
+    if (body.action === 'reminders') {
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+      const target = new Date(Date.parse(today + 'T12:00:00Z') + 2 * 86400000).toISOString().slice(0, 10);
+      const slots = await db.from('meeting_slots').select('id, date, time, mins, teacher_name, booking_kid_id, booking_status')
+        .eq('date', target).in('booking_status', ['confermato', 'attesa']).is('reminder_sent_at', null);
+      if (slots.error) throw slots.error;
+      let sent = 0;
+      for (const s of slots.data as Slot[]) {
+        const kid = await db.from('kids').select('name').eq('id', s.booking_kid_id!).maybeSingle();
+        const who = s.teacher_name ? ` con ${s.teacher_name}` : ' con la maestra';
+        sent += await sendToKid(s.booking_kid_id!, {
+          title: 'Promemoria colloquio',
+          body: `Dopodomani, ${fmtDate(s.date)} alle ${s.time}, colloquio${who} per ${first(kid.data?.name ?? 'vostro figlio')}.`
+            + (s.booking_status === 'attesa' ? ' La maestra non ha ancora confermato.' : ''),
+          tag: `reminder-${s.id}`
+        });
+        await db.from('meeting_slots').update({ reminder_sent_at: new Date().toISOString() }).eq('id', s.id);
+      }
+      return json({ ok: true, date: target, slots: slots.data.length, sent });
+    }
+
+    if (body.action === 'status') {
+      const s = await db.from('meeting_slots').select('id, date, time, mins, teacher_name, booking_kid_id, booking_status').eq('id', Number(body.slotId)).maybeSingle();
+      if (!s.data?.booking_kid_id) return json({ ok: true, sent: 0 });
+      const slot = s.data as Slot;
+      const kid = await db.from('kids').select('name').eq('id', slot.booking_kid_id!).maybeSingle();
+      const name = first(kid.data?.name ?? '');
+      const payload = slot.booking_status === 'confermato'
+        ? { title: 'Colloquio confermato', body: `${slot.teacher_name ?? 'La maestra'} ha confermato il colloquio per ${name}: ${fmtDate(slot.date)} alle ${slot.time}.` }
+        : slot.booking_status === 'rifiutato'
+          ? { title: 'Colloquio da spostare', body: `${slot.teacher_name ?? 'La maestra'} non può ${fmtDate(slot.date)} alle ${slot.time}. Scegliete un altro orario in NestApp.` }
+          : null;
+      if (!payload) return json({ ok: true, sent: 0 });
+      return json({ ok: true, sent: await sendToKid(slot.booking_kid_id!, { ...payload, tag: `status-${slot.id}` }) });
+    }
+    return json({ error: 'Azione sconosciuta.' }, 400);
+  } catch (e) {
+    console.error('push-send', e);
+    return json({ error: (e as Error).message }, 500);
+  }
+});

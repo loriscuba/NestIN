@@ -1,15 +1,25 @@
 {
-  "name": "NestApp",
+  "id": "./",
+  "name": "NestApp – Asilo G.B. Vadone",
   "short_name": "NestApp",
-  "description": "App per i genitori",
+  "description": "L'app per i genitori dell'Asilo G.B. Vadone: prenota il colloquio con la maestra e ricevi il promemoria.",
   "lang": "it",
-  "start_url": "./",
+  "dir": "ltr",
+  "start_url": "./#/",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#3b4a66",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#F8F4EC",
+  "theme_color": "#17305E",
+  "categories": ["education", "lifestyle"],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Prenota un colloquio", "short_name": "Colloqui", "url": "./#/", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }

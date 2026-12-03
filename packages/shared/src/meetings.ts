@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { subscribeTables, supabase, useCloud, type CloudState } from './cloud';
 import type { Kid, SectionId } from './types';
 import { classesOfTeacher, type ClassesState } from './classes';
 
@@ -75,9 +76,17 @@ export const BOOKING_META: Record<BookingStatus, { label: string; cls: string }>
   rifiutato: { label: 'Rifiutato', cls: 'bad' }
 };
 
+/** Data di oggi in Italia (AAAA-MM-GG). */
+export const realToday = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+/**
+ * "Oggi" per i colloqui: con i dati su Supabase è la data vera (i colloqui sono veri),
+ * nella demo senza accesso resta DEMO_TODAY, come il resto dei dati di esempio.
+ */
+export const meetingsToday = (): string => (source === 'local' ? DEMO_TODAY : realToday());
+
 const day = (iso: string) => new Date(iso + 'T00:00:00Z').getTime() / 86400000;
 /** Il genitore può modificare/annullare fino a 2 giorni prima del colloquio. */
-export const canChange = (s: MeetingSlot): boolean => day(s.date) - day(DEMO_TODAY) >= CHANGE_DAYS;
+export const canChange = (s: MeetingSlot): boolean => day(s.date) - day(meetingsToday()) >= CHANGE_DAYS;
 export const isFree = (s: MeetingSlot): boolean => !s.booking || s.booking.status === 'rifiutato';
 export const fmtDate = (iso: string): string =>
   new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -92,47 +101,162 @@ const INITIAL: MeetingSlot[] = [
   { id: 7, sec: 'ocean', date: '2026-10-08', time: '17:00', mins: 20 }
 ];
 
-/** Salvato in localStorage: NestIN e NestApp, aperte nello stesso browser, vedono gli stessi slot. */
+/**
+ * Dove stanno i colloqui:
+ * - senza accesso: localStorage (NestIN e NestApp aperte nello stesso browser vedono gli stessi slot);
+ * - personale o famiglia collegati: tabella meeting_slots su Supabase, in tempo reale.
+ *   Il personale scrive direttamente (regole RLS); la famiglia prenota e annulla solo con le
+ *   funzioni book_meeting / cancel_meeting, che controllano figlio, slot e preavviso di 2 giorni.
+ */
 const KEY = 'nestin.meetings.v1';
-const load = (): MeetingSlot[] => {
+const loadLocal = (): MeetingSlot[] => {
   try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch { /* ignore */ }
   return INITIAL;
 };
+const sortSlots = (s: MeetingSlot[]) => [...s].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
-export function useMeetings() {
-  const [slots, setSlots] = useState<MeetingSlot[]>(load);
-  useEffect(() => {
-    const on = (e: StorageEvent) => { if (e.key === KEY) setSlots(load()); };
-    window.addEventListener('storage', on);
-    return () => window.removeEventListener('storage', on);
-  }, []);
-  const save = (fn: (s: MeetingSlot[]) => MeetingSlot[]) =>
-    setSlots((cur) => {
-      const next = fn(cur).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* ignore */ }
-      return next;
+let slotsState: MeetingSlot[] = loadLocal();
+let source = 'local' as 'local' | 'staff' | 'family';
+let meetingsError = null as string | null;
+let snap = { slots: slotsState, source, error: meetingsError };
+const subs = new Set<() => void>();
+const emit = () => { snap = { slots: slotsState, source, error: meetingsError }; subs.forEach((l) => l()); };
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (source === 'local' && e.key === KEY) { slotsState = loadLocal(); emit(); }
+  });
+}
+
+interface SlotRow {
+  id: number; sec: SectionId; date: string; time: string; mins: number;
+  teacher_id: string | null; teacher_name: string | null; class_id: number | null; kid_ids: number[] | null;
+  booking_kid_id: number | null; booking_status: BookingStatus | null; booking_note: string | null;
+}
+const COLS = 'id, sec, date, time, mins, teacher_id, teacher_name, class_id, kid_ids, booking_kid_id, booking_status, booking_note';
+const fromRow = (r: SlotRow): MeetingSlot => ({
+  id: Number(r.id), sec: r.sec, date: r.date, time: r.time, mins: r.mins,
+  ...(r.teacher_id ? { teacherId: r.teacher_id } : {}),
+  ...(r.teacher_name ? { teacherName: r.teacher_name } : {}),
+  ...(r.class_id != null ? { classId: r.class_id } : {}),
+  ...(r.kid_ids ? { kidIds: r.kid_ids } : {}),
+  ...(r.booking_kid_id != null && r.booking_status
+    ? { booking: { kidId: r.booking_kid_id, status: r.booking_status, ...(r.booking_note ? { note: r.booking_note } : {}) } } : {})
+});
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const toRow = (s: MeetingSlot) => ({
+  id: s.id, sec: s.sec, date: s.date, time: s.time, mins: s.mins,
+  teacher_id: s.teacherId && UUID.test(s.teacherId) ? s.teacherId : null,
+  teacher_name: s.teacherName ?? null, class_id: s.classId ?? null, kid_ids: s.kidIds ?? null,
+  booking_kid_id: s.booking?.kidId ?? null, booking_status: s.booking?.status ?? null, booking_note: s.booking?.note ?? null
+});
+
+async function reload() {
+  if (!supabase || source === 'local') return;
+  const { data, error } = await supabase.from('meeting_slots').select(COLS).order('date').order('time');
+  if (error) { meetingsError = 'Supabase non risponde: i colloqui potrebbero non essere aggiornati.'; emit(); return; }
+  slotsState = sortSlots((data as SlotRow[]).map(fromRow));
+  meetingsError = null;
+  emit();
+}
+
+const errText = (e: unknown): string => {
+  const m = (e as { message?: string })?.message ?? String(e);
+  return /fetch|network/i.test(m) ? 'Supabase non risponde. Controlla la connessione.' : m;
+};
+/** Scrittura su Supabase, poi rilettura (in caso d'errore torna lo stato del server). */
+const remote = (fn: (sb: NonNullable<typeof supabase>) => PromiseLike<{ error: unknown }>) => {
+  if (source === 'local' || !supabase) return;
+  Promise.resolve(fn(supabase)).then((r) => {
+    if (r.error) meetingsError = errText(r.error);
+    void reload();
+  }, (e) => { meetingsError = errText(e); void reload(); });
+};
+
+const save = (fn: (s: MeetingSlot[]) => MeetingSlot[]) => {
+  slotsState = sortSlots(fn(slotsState));
+  if (source === 'local') { try { localStorage.setItem(KEY, JSON.stringify(slotsState)); } catch { /* ignore */ } }
+  meetingsError = null;
+  emit();
+};
+
+/** Collega i colloqui a Supabase quando c'è un accesso (personale o famiglia). Montato da useMeetings. */
+let mounted = 0;
+let offRealtime: (() => void) | null = null;
+let boundTo = '';
+function bind(c: CloudState) {
+  const next = c.role === 'staff' ? 'staff' : c.role === 'family' ? 'family' : 'local';
+  const key = `${next}:${c.userId ?? ''}`;
+  if (key === boundTo) return;
+  boundTo = key;
+  offRealtime?.(); offRealtime = null;
+  source = next;
+  if (next === 'local' || !supabase) { source = 'local'; slotsState = loadLocal(); meetingsError = null; emit(); return; }
+  slotsState = [];
+  emit();
+  void reload();
+  offRealtime = subscribeTables('meetings', ['meeting_slots'], () => void reload());
+}
+
+const actions = {
+  addSlot: (sec: SectionId, date: string, time: string, mins: number) => {
+    const slot: MeetingSlot = { id: Date.now(), sec, date, time, mins };
+    save((s) => [...s, slot]);
+    remote((sb) => sb.from('meeting_slots').insert(toRow(slot)));
+  },
+  /** Crea tanti slot in un colpo (generazione automatica). */
+  addSlots: (drafts: SlotDraft[]) => {
+    const base = Date.now();
+    const made = drafts.map((d, i) => ({ ...d, id: base + i }));
+    save((s) => [...s, ...made]);
+    if (made.length) remote((sb) => sb.from('meeting_slots').insert(made.map(toRow)));
+  },
+  removeSlots: (ids: number[]) => {
+    save((s) => s.filter((x) => !ids.includes(x.id)));
+    if (ids.length) remote((sb) => sb.from('meeting_slots').delete().in('id', ids));
+  },
+  removeSlot: (id: number) => {
+    save((s) => s.filter((x) => x.id !== id));
+    remote((sb) => sb.from('meeting_slots').delete().eq('id', id));
+  },
+  /** Maestra: conferma o rifiuta una richiesta. */
+  setStatus: (id: number, status: BookingStatus) => {
+    save((s) => s.map((x) => (x.id === id && x.booking ? { ...x, booking: { ...x.booking, status } } : x)));
+    remote((sb) => sb.from('meeting_slots').update({ booking_status: status }).eq('id', id).not('booking_kid_id', 'is', null));
+  },
+  /** Genitore: prenota (o sposta, liberando lo slot precedente). */
+  book: (id: number, kidId: number, note?: string, fromId?: number) => {
+    save((s) => s.map((x) =>
+      x.id === id ? { ...x, booking: { kidId, status: 'attesa' as const, note } } : x.id === fromId ? { ...x, booking: undefined } : x));
+    if (source === 'family') remote((sb) => sb.rpc('book_meeting', { p_slot: id, p_kid: kidId, p_note: note ?? null, p_from: fromId ?? null }));
+    else remote(async (sb) => {
+      if (fromId != null) {
+        const r = await sb.from('meeting_slots').update({ booking_kid_id: null, booking_status: null, booking_note: null }).eq('id', fromId);
+        if (r.error) return r;
+      }
+      return sb.from('meeting_slots').update({ booking_kid_id: kidId, booking_status: 'attesa', booking_note: note ?? null, booked_at: new Date().toISOString() }).eq('id', id);
     });
-  const patch = (id: number, booking: Booking | undefined) => save((s) => s.map((x) => (x.id === id ? { ...x, booking } : x)));
-  return {
-    slots,
-    addSlot: (sec: SectionId, date: string, time: string, mins: number) =>
-      save((s) => [...s, { id: Date.now(), sec, date, time, mins }]),
-    /** Crea tanti slot in un colpo (generazione automatica). */
-    addSlots: (drafts: SlotDraft[]) => {
-      const base = Date.now();
-      save((s) => [...s, ...drafts.map((d, i) => ({ ...d, id: base + i }))]);
-    },
-    removeSlots: (ids: number[]) => save((s) => s.filter((x) => !ids.includes(x.id))),
-    removeSlot: (id: number) => save((s) => s.filter((x) => x.id !== id)),
-    /** Maestra: conferma o rifiuta una richiesta. */
-    setStatus: (id: number, status: BookingStatus) =>
-      save((s) => s.map((x) => (x.id === id && x.booking ? { ...x, booking: { ...x.booking, status } } : x))),
-    /** Genitore: prenota (o sposta, liberando lo slot precedente). */
-    book: (id: number, kidId: number, note?: string, fromId?: number) =>
-      save((s) => s.map((x) =>
-        x.id === id ? { ...x, booking: { kidId, status: 'attesa' as const, note } } : x.id === fromId ? { ...x, booking: undefined } : x)),
-    cancel: (id: number) => patch(id, undefined)
-  };
+  },
+  cancel: (id: number) => {
+    save((s) => s.map((x) => (x.id === id ? { ...x, booking: undefined } : x)));
+    if (source === 'family') remote((sb) => sb.rpc('cancel_meeting', { p_slot: id }));
+    else remote((sb) => sb.from('meeting_slots').update({ booking_kid_id: null, booking_status: null, booking_note: null, reminder_sent_at: null }).eq('id', id));
+  }
+};
+
+/**
+ * Colloqui condivisi da tutta l'app. Stessa firma di prima; in più `source` (dove stanno i dati)
+ * ed `error` (messaggio se Supabase rifiuta o non risponde, es. "Orario già prenotato").
+ */
+export function useMeetings() {
+  const cloud = useCloud();
+  useEffect(() => {
+    mounted++;
+    return () => { mounted--; if (!mounted) { offRealtime?.(); offRealtime = null; boundTo = ''; } };
+  }, []);
+  useEffect(() => { if (cloud.role !== 'loading') bind(cloud); }, [cloud]);
+  const s = useSyncExternalStore((l) => { subs.add(l); return () => { subs.delete(l); }; }, () => snap, () => snap);
+  return { slots: s.slots, source: s.source, error: s.error, ...actions };
 }
 
 /**

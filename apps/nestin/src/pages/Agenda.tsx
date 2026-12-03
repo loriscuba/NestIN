@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  BOOKING_META, DEMO_TEACHERS, DEMO_TODAY, SECTIONS, SECTION_IDS, loadMeTeacher, saveMeTeacher, slotOfTeacher,
+  BOOKING_META, DEMO_TEACHERS, meetingsToday, SECTIONS, SECTION_IDS, loadMeTeacher, saveMeTeacher, slotOfTeacher,
   useClasses, useCloud, useMeetings,
   type BookingStatus, type MeetingSlot, type SectionId
 } from '@nestin/shared';
@@ -40,6 +40,8 @@ const statusOf = (s: MeetingSlot): BookingStatus | 'libero' =>
   !s.booking || s.booking.status === 'rifiutato' ? (s.booking ? 'rifiutato' : 'libero') : s.booking.status;
 
 export function Agenda() {
+  /** Con i dati su Supabase la data vera, nella demo la data di esempio. */
+  const TODAY = meetingsToday();
   const { kids, role } = useStore();
   const { slots, setStatus } = useMeetings();
   const cloud = useCloud();
@@ -54,7 +56,7 @@ export function Agenda() {
   const allowedSecs = SECTION_IDS.filter((id) => mine.some((s) => s.sec === id));
 
   const [view, setView] = useState<View>('settimana');
-  const [anchor, setAnchor] = useState(DEMO_TODAY);
+  const [anchor, setAnchor] = useState(TODAY);
   const [sec, setSec] = useState<SectionId | 'all'>('all');
   const [filter, setFilter] = useState<Filter>('prenotati');
   const [openId, setOpenId] = useState<number | null>(null);
@@ -89,7 +91,7 @@ export function Agenda() {
   const inRange = visible.filter((s) => s.date >= rangeFrom && s.date <= rangeTo);
   const scope = mine.filter((s) => secs.includes(s.sec) && s.date >= rangeFrom && s.date <= rangeTo);
   const count = (st: BookingStatus | 'libero') => scope.filter((s) => statusOf(s) === st).length;
-  const pendingAll = mine.filter((s) => secs.includes(s.sec) && s.booking?.status === 'attesa' && s.date >= DEMO_TODAY)
+  const pendingAll = mine.filter((s) => secs.includes(s.sec) && s.booking?.status === 'attesa' && s.date >= TODAY)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
   const label = view === 'settimana'
@@ -140,7 +142,7 @@ export function Agenda() {
           </div>
           <div className="row" style={{ gap: 6, alignItems: 'center' }}>
             <button className="btn outline ag-nav" aria-label="Periodo precedente" onClick={() => move(-1)}>‹</button>
-            <button className="btn outline" onClick={() => setAnchor(DEMO_TODAY)}>Oggi</button>
+            <button className="btn outline" onClick={() => setAnchor(TODAY)}>Oggi</button>
             <button className="btn outline ag-nav" aria-label="Periodo successivo" onClick={() => move(1)}>›</button>
             <h2 className="ag-label">{label}</h2>
           </div>
@@ -172,7 +174,7 @@ export function Agenda() {
           {shownDays.map((d) => {
             const list = byDay.get(d) ?? [];
             return (
-              <div key={d} className={`ag-day${d === DEMO_TODAY ? ' today' : ''}`}>
+              <div key={d} className={`ag-day${d === TODAY ? ' today' : ''}`}>
                 <div className="ag-day-h">
                   <span className="small muted">{fmt(d, { weekday: 'short' })}</span>
                   <b>{fmt(d, { day: 'numeric', month: 'short' })}</b>
@@ -189,7 +191,7 @@ export function Agenda() {
             const list = byDay.get(d) ?? [];
             const out = d.slice(0, 7) !== rangeFrom.slice(0, 7);
             return (
-              <div key={d} className={`ag-cell${out ? ' out' : ''}${d === DEMO_TODAY ? ' today' : ''}`}>
+              <div key={d} className={`ag-cell${out ? ' out' : ''}${d === TODAY ? ' today' : ''}`}>
                 <button className="ag-num" onClick={() => { setAnchor(d); setView('settimana'); }} title="Apri la settimana">
                   {toDate(d).getUTCDate()}
                 </button>

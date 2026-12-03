@@ -1,55 +1,79 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { BOOKING_META, CHANGE_DAYS, DEMO_TODAY, SECTIONS, canChange, classOfKid, fmtDate, isFree, slotVisibleTo, useClasses, useMeetings } from '@nestin/shared';
+import { BOOKING_META, CHANGE_DAYS, canChange, fmtDate, isFree, meetingsToday, slotVisibleTo, useClasses, useCloud, useMeetings } from '@nestin/shared';
 import { useStore } from '../store';
+import { notifyWanted, openNotifyPrompt } from '../NotifyPrompt';
 
+/**
+ * Prenotazione del colloquio con la maestra: il genitore vede gli orari liberi della maestra
+ * del proprio figlio (slot per il bambino, per la sua classe o per la sezione), ne prenota uno
+ * e aspetta la conferma. Con l'accesso i dati sono su Supabase e la prenotazione passa dal server.
+ */
 export function Colloqui() {
   const { child } = useStore();
-  const { slots, book, cancel } = useMeetings();
+  const cloud = useCloud();
+  const { slots, book, cancel, error } = useMeetings();
   const cls = useClasses();
-  const myClass = classOfKid(cls, child.id);
-  const nav = useNavigate();
   const [moving, setMoving] = useState<number | null>(null);
   const [note, setNote] = useState('');
-  const mine = slots.find((s) => s.booking?.kidId === child.id && s.booking.status !== 'rifiutato');
-  const refused = slots.filter((s) => s.booking?.kidId === child.id && s.booking.status === 'rifiutato');
-  const free = slots.filter((s) => slotVisibleTo(s, child, cls) && isFree(s) && canChange(s) && s.date > DEMO_TODAY);
+  const today = meetingsToday();
+  const logged = cloud.role === 'family';
+  const mine = slots.find((s) => s.booking?.kidId === child.id && s.booking.status !== 'rifiutato' && s.date >= today);
+  const refused = slots.filter((s) => s.booking?.kidId === child.id && s.booking.status === 'rifiutato' && s.date >= today);
+  const free = slots.filter((s) => slotVisibleTo(s, child, cls) && isFree(s) && canChange(s) && s.date > today);
   const showFree = !mine || moving !== null;
+  const teachers = [...new Set(free.map((s) => s.teacherName).filter(Boolean))];
+
+  const pick = (id: number) => {
+    book(id, child.id, note.trim() || undefined, moving ?? undefined);
+    setMoving(null);
+    setNote('');
+    if (logged && notifyWanted()) setTimeout(openNotifyPrompt, 600);
+  };
 
   return (
     <>
-      <button className="back" onClick={() => nav('/')}>← Indietro</button>
       <h2 style={{ fontSize: 22 }}>Colloqui con la maestra</h2>
-      <div className="small muted">{myClass ? `Classe ${myClass.name}` : `Sezione ${SECTIONS[child.sec].name}`}. Puoi modificare o annullare fino a {CHANGE_DAYS} giorni prima del colloquio.</div>
+      <div className="small muted">
+        {teachers.length === 1 ? `Orari di ${teachers[0]}. ` : ''}
+        Prenotate un orario: la maestra conferma la richiesta. Potete modificare o annullare fino a {CHANGE_DAYS} giorni prima.
+      </div>
+      {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{error}</div>}
+      {logged && notifyWanted() && (
+        <button className="pcard" style={{ textAlign: 'left', flexDirection: 'row', alignItems: 'center', gap: 12, background: 'var(--warn-bg)', border: 0 }} onClick={openNotifyPrompt}>
+          <span style={{ fontSize: 24 }} aria-hidden>🔔</span>
+          <span><b>Attivate il promemoria</b><br /><span className="small">Vi avvisiamo 2 giorni prima del colloquio.</span></span>
+        </button>
+      )}
       {refused.map((s) => (
         <div key={s.id} className="pcard" style={{ background: 'var(--bad-bg)', color: 'var(--bad-fg)', border: 0 }}>
-          La maestra non può il {fmtDate(s.date)} alle {s.time}: scegli un altro orario.
+          {s.teacherName ?? 'La maestra'} non può il {fmtDate(s.date)} alle {s.time}: scegliete un altro orario.
         </div>
       ))}
       {mine && (
         <div className="pcard" style={{ padding: 18, gap: 10 }}>
-          <div className="label">La tua prenotazione</div>
+          <div className="label">La vostra prenotazione</div>
           <div style={{ fontWeight: 700, fontSize: 18 }}>{fmtDate(mine.date)} · {mine.time} ({mine.mins} min)</div>
           {mine.teacherName && <div className="small muted">Con {mine.teacherName}</div>}
           <span className={`badge ${BOOKING_META[mine.booking!.status].cls}`} style={{ alignSelf: 'start' }}>{BOOKING_META[mine.booking!.status].label}</span>
+          {mine.booking!.status === 'attesa' && <div className="small muted">Vi avvisiamo appena la maestra conferma.</div>}
           {canChange(mine) ? (
             <div className="row" style={{ gap: 8 }}>
               <button className="pbtn outline" onClick={() => setMoving(moving ? null : mine.id)}>{moving ? 'Lascia così' : 'Modifica'}</button>
               <button className="pbtn outline" onClick={() => { cancel(mine.id); setMoving(null); }}>Annulla</button>
             </div>
           ) : (
-            <div className="small muted">Mancano meno di {CHANGE_DAYS} giorni: per cambiare contatta la scuola.</div>
+            <div className="small muted">Mancano meno di {CHANGE_DAYS} giorni: per cambiare contattate la scuola.</div>
           )}
         </div>
       )}
       {showFree && (
         <div className="pcard" style={{ padding: 18, gap: 10 }}>
-          <div className="label">{moving ? 'Scegli il nuovo orario' : 'Orari disponibili'}</div>
-          {free.length === 0 && <div className="muted">Nessun orario libero al momento.</div>}
-          {free.length > 0 && <input className="input" placeholder="Argomento (facoltativo)" value={note} onChange={(e) => setNote(e.target.value)} />}
+          <div className="label">{moving ? 'Scegliete il nuovo orario' : 'Orari disponibili'}</div>
+          {free.length === 0 && <div className="muted">Nessun orario libero al momento. Quando la maestra ne apre di nuovi, li trovate qui.</div>}
+          {free.length > 0 && <input className="input" placeholder="Argomento (facoltativo)" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}
           {free.map((s) => (
-            <button key={s.id} className="pbtn outline" onClick={() => { book(s.id, child.id, note.trim() || undefined, moving ?? undefined); setMoving(null); setNote(''); }}>
-              {fmtDate(s.date)} · {s.time} ({s.mins} min){s.teacherName ? ` · ${s.teacherName}` : ''}
+            <button key={s.id} className="pbtn outline" onClick={() => pick(s.id)}>
+              {fmtDate(s.date)} · {s.time} ({s.mins} min){s.teacherName && teachers.length > 1 ? ` · ${s.teacherName}` : ''}
             </button>
           ))}
         </div>
