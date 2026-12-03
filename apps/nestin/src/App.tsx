@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import { BrandMark, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
@@ -18,6 +18,7 @@ import { Colloqui } from './pages/Colloqui';
 import { Classi } from './pages/Classi';
 import { Impostazioni } from './pages/Impostazioni';
 import { Agenda } from './pages/Agenda';
+import { MenuButton, Sidebar, useSidebar } from './Sidebar';
 
 const ITEMS = SECTIONS_MAP;
 
@@ -32,39 +33,46 @@ export function App() {
   const allowed = visible.some((i) => i.path === current.path);
   /** Si entra solo dopo l'accesso; la modalità demo è possibile solo se il server non risponde. */
   const [demo, setDemo] = useState(isDemoMode);
+  const menu = useSidebar();
   if (!staffLogged && !demo) return <LoginScreen onDemo={() => setDemo(true)} />;
+
+  const account = (
+    <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+      {staffLogged ? (
+        <span className="badge navy-soft" title="Ruolo del tuo account">{ROLE_LABEL[role]}</span>
+      ) : (
+        <label className="role" title="Demo senza accesso: prova le due viste">
+          Vista demo
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="segreteria">{ROLE_LABEL.segreteria}</option>
+            <option value="maestra">{ROLE_LABEL.maestra}</option>
+          </select>
+        </label>
+      )}
+      {staffLogged ? <CloudAccount who="gestore" /> : (
+        <button type="button" className="btn outline" style={{ minHeight: 40, padding: '0 16px' }}
+          onClick={() => { leaveDemoMode(); setDemo(false); }}>
+          Esci dalla demo
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <>
       <header className="topbar">
         <div className="topbar-in">
-          <BrandMark />
-          <nav className="nav" aria-label="Sezioni">
-            {visible.map((i) => (
-              <NavLink key={i.path} to={i.path} end className={({ isActive }) => (isActive ? 'active' : '')}>{i.label}</NavLink>
-            ))}
-          </nav>
           <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-            {staffLogged ? (
-              <span className="badge navy-soft" title="Ruolo del tuo account">{ROLE_LABEL[role]}</span>
-            ) : (
-              <label className="role" title="Demo senza accesso: prova le due viste">
-                Vista demo
-                <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                  <option value="segreteria">{ROLE_LABEL.segreteria}</option>
-                  <option value="maestra">{ROLE_LABEL.maestra}</option>
-                </select>
-              </label>
-            )}
-            {staffLogged ? <CloudAccount who="gestore" /> : (
-              <button type="button" className="btn outline" style={{ minHeight: 40, padding: '0 16px' }}
-                onClick={() => { leaveDemoMode(); setDemo(false); }}>
-                Esci dalla demo
-              </button>
-            )}
+            <MenuButton expanded={menu.expanded} onClick={menu.toggle} />
+            <BrandMark />
           </div>
+          {!menu.isMobile && account}
         </div>
       </header>
+      <div className={`shell${menu.expanded && !menu.isMobile ? '' : ' shell-mini'}`}>
+      <Sidebar items={visible} expanded={menu.expanded} isMobile={menu.isMobile} onNavigate={menu.closeMobile}>
+        {menu.isMobile && account}
+      </Sidebar>
       <main className="page">
         <div>
           <h1>{current.title}</h1>
@@ -94,6 +102,7 @@ export function App() {
           <Navigate to="/" replace />
         )}
       </main>
+      </div>
     </>
   );
 }
