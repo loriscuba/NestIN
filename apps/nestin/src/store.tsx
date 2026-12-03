@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import {
-  INITIAL_COURSES, INITIAL_ENROLLMENTS, INITIAL_PAYERS, SCHOOL_BILLING_DEFAULT,
+  INITIAL_COURSES, INITIAL_ENROLLMENTS, INITIAL_PAYERS, useSchoolBilling,
   type Course, type Payer, type SchoolBilling,
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
@@ -77,7 +77,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
   const [enrollments, setEnrollments] = useState<Record<number, number[]>>(INITIAL_ENROLLMENTS);
   const [payers] = useState<Record<number, Payer>>(INITIAL_PAYERS);
-  const [school, setSchool] = useState<SchoolBilling>(SCHOOL_BILLING_DEFAULT);
+  /** Dati di chi emette le fatture: salvati nel browser, condivisi con NestApp. */
+  const { school, setSchool } = useSchoolBilling();
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
   const { invoices, save: setInvoices } = useIssuedInvoices();
 
