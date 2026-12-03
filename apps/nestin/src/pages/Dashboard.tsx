@@ -5,7 +5,7 @@ import { useStore } from '../store';
 const BAR: Record<string, string> = { farm: 'var(--farm)', jungle: 'var(--jungle)', ocean: 'var(--ocean)' };
 
 export function Dashboard() {
-  const { kids, pay, absMon, role } = useStore();
+  const { kids, pay, absMon, can } = useStore();
   const nav = useNavigate();
   const today = MENU_WEEK[4];
   const toPay = kids.filter((k) => pay[k.id] !== 'paid').length;
@@ -44,12 +44,8 @@ export function Dashboard() {
             <h2>Da fare</h2>
             <div className="todo"><span>Certificati medici in scadenza</span><span className="badge warn">3</span></div>
             <div className="todo"><span>Autorizzazioni giornata al maneggio</span><span className="badge info">7 mancanti</span></div>
-            {role === 'segreteria' && (
-              <>
-                <button className="todo" onClick={() => nav('/pasti')}><span>Pasti di lunedì da confermare</span><span className="badge info">{meals}</span></button>
-                <button className="todo" onClick={() => nav('/rette')}><span>Rette da incassare</span><span className="badge bad">{toPay}</span></button>
-              </>
-            )}
+            {can('pasti') && <button className="todo" onClick={() => nav('/pasti')}><span>Pasti di lunedì da confermare</span><span className="badge info">{meals}</span></button>}
+            {can('rette') && <button className="todo" onClick={() => nav('/rette')}><span>Rette da incassare</span><span className="badge bad">{toPay}</span></button>}
           </div>
           <div className="card" style={{ gap: 6 }}>
             <h2 style={{ marginBottom: 4 }}>Menù di oggi</h2>

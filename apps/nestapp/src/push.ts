@@ -9,14 +9,15 @@ import { supabase } from '@nestin/shared';
  * iPhone/iPad: le notifiche web funzionano solo da iOS 16.4 e solo se l'app è stata aggiunta
  * alla schermata Home (in Safari, Condividi → Aggiungi alla schermata Home) e aperta da lì.
  */
-const KEY_CACHE = 'nestapp.vapid.v1';
+/** Tenuta solo in memoria finché l'app è aperta (nel browser non si salva niente). */
+let keyCache: string | null = null;
 async function vapidKey(): Promise<string | null> {
-  try { const k = localStorage.getItem(KEY_CACHE); if (k) return k; } catch { /* ignore */ }
+  if (keyCache) return keyCache;
   if (!supabase) return null;
   const { data, error } = await supabase.functions.invoke('push-send', { body: { action: 'public-key' } });
   if (error || !data?.publicKey) return null;
-  try { localStorage.setItem(KEY_CACHE, data.publicKey); } catch { /* ignore */ }
-  return data.publicKey as string;
+  keyCache = data.publicKey as string;
+  return keyCache;
 }
 
 /** Da chiamare all'apertura: così al tocco su "Attiva" la chiave è già pronta (Safari vuole tempi brevi). */

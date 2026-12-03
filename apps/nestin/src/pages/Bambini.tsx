@@ -6,7 +6,7 @@ import { FamilyCode } from '../FamilyCode';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
-  const { kids, pay, role, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
+  const { kids, pay, can, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
   const [q, setQ] = useState('');
   const [selId, setSelId] = useState<number | null>(null);
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
@@ -28,7 +28,7 @@ export function Bambini() {
               <b>{k.name}</b>
               <span className="muted small">
                 {SECTIONS[k.sec].name} · {k.eta}
-                {role === 'segreteria' && (enrollments[k.id] ?? []).length > 0 && ` · ${(enrollments[k.id] ?? []).length} ${(enrollments[k.id] ?? []).length === 1 ? 'corso' : 'corsi'}`}
+                {can('corsi') && (enrollments[k.id] ?? []).length > 0 && ` · ${(enrollments[k.id] ?? []).length} ${(enrollments[k.id] ?? []).length === 1 ? 'corso' : 'corsi'}`}
               </span>
             </span>
           </button>
@@ -53,7 +53,7 @@ export function Bambini() {
             <div><div className="label">Presenza oggi</div>{sel.present ? 'Presente dalle ' + sel.ingresso : 'Assente'}</div>
             <div>
               <div className="label">Corsi</div>
-              {role === 'segreteria' ? (
+              {can('corsi') ? (
                 <>
                   <div className="row wrap" style={{ gap: 8, marginTop: 6 }}>
                     {courses.map((c) => {
@@ -89,7 +89,7 @@ export function Bambini() {
                 <div>{courses.filter((c) => (enrollments[sel.id] ?? []).includes(c.id)).map((c) => `${c.name} (${String(c.hours).replace('.', ',')} h/sett.)`).join(', ') || 'Nessun corso'}</div>
               )}
             </div>
-            {role === 'segreteria' && preview && (
+            {can('fatturazione') && preview && (
               <div>
                 <div className="label">Anteprima fattura di {monthOf(DEFAULT_MONTH).label}</div>
                 <div className="invoice-preview small" style={{ marginTop: 6 }}>
@@ -101,10 +101,10 @@ export function Bambini() {
               </div>
             )}
             <FamilyCode kidId={sel.id} kidName={sel.name} />
-            {role === 'segreteria' && (
+            {can('rette') && (
               <div>
                 <div className="label">Retta di ottobre</div>
-                <span className={`badge ${PAY_META[pay[sel.id]].cls}`} style={{ marginTop: 2 }}>{PAY_META[pay[sel.id]].label}</span>
+                <span className={`badge ${PAY_META[pay[sel.id] ?? 'wait'].cls}`} style={{ marginTop: 2 }}>{PAY_META[pay[sel.id] ?? 'wait'].label}</span>
               </div>
             )}
           </>

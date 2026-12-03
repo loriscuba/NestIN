@@ -18,19 +18,23 @@ import { Colloqui } from './pages/Colloqui';
 import { Classi } from './pages/Classi';
 import { Impostazioni } from './pages/Impostazioni';
 import { Agenda } from './pages/Agenda';
+import { Permessi } from './pages/Permessi';
+import { Moduli } from './pages/Moduli';
 import { MenuButton, Sidebar, useSidebar } from './Sidebar';
 
 const ITEMS = SECTIONS_MAP;
 
 export function App() {
-  const { role, setRole, syncError } = useStore();
+  const { role, setRole, can, syncError } = useStore();
   const cloud = useCloud();
   useClassesCloud();
   const staffLogged = cloud.role === 'staff';
   const { pathname } = useLocation();
-  const visible = ITEMS.filter((i) => i.roles.includes(role));
+  const visible = ITEMS.filter((i) => can(i.key));
   const current = ITEMS.find((i) => i.path === pathname) ?? ITEMS[0];
   const allowed = visible.some((i) => i.path === current.path);
+  /** Prima sezione visibile: ci si torna se si apre una pagina non permessa. */
+  const home = visible[0]?.path ?? '/';
   /** Si entra solo dopo l'accesso; la modalità demo è possibile solo se il server non risponde. */
   const [demo, setDemo] = useState(isDemoMode);
   const menu = useSidebar();
@@ -39,7 +43,7 @@ export function App() {
   const account = (
     <div className="row" style={{ gap: 12, alignItems: 'center' }}>
       {staffLogged ? (
-        <span className="badge navy-soft" title="Ruolo del tuo account">{ROLE_LABEL[role]}</span>
+        <span className="badge navy-soft" title="Ruolo del tuo account">{ROLE_LABEL[role]}{cloud.superuser ? ' · Superuser' : ''}</span>
       ) : (
         <label className="role" title="Demo senza accesso: prova le due viste">
           Vista demo
@@ -96,10 +100,14 @@ export function App() {
             <Route path="/classi" element={<Classi />} />
             <Route path="/impostazioni" element={<Impostazioni />} />
             <Route path="/utenti" element={<Utenti />} />
+            <Route path="/permessi" element={<Permessi />} />
+            <Route path="/moduli" element={<Moduli />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+        ) : visible.length === 0 ? (
+          <div className="card sun"><strong>Nessuna sezione disponibile</strong><div className="muted">Il tuo ruolo non ha sezioni abilitate. Chiedi all’Amministratore.</div></div>
         ) : (
-          <Navigate to="/" replace />
+          <Navigate to={home} replace />
         )}
       </main>
       </div>

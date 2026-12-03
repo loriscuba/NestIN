@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BrandMark, signInWithCode, signOut, useCloud } from '@nestin/shared';
 import { disablePush } from '../push';
 
-export const DEMO_KEY = 'nestapp.demo.v1';
 
 /** "k7mq3xpa" → "K7MQ-3XPA" mentre si scrive. */
 const fmtCode = (v: string) => {
@@ -66,7 +65,7 @@ export function CodeLogin({ onDemo }: { onDemo: () => void }) {
       <div className="small muted" style={{ textAlign: 'center' }}>
         Non avete il codice? Chiedetelo in segreteria.
         <br />
-        <button type="button" className="linkish" onClick={() => { try { sessionStorage.setItem(DEMO_KEY, '1'); } catch { /* ignore */ } onDemo(); }}>
+        <button type="button" className="linkish" onClick={onDemo}>
           Guarda la demo con dati di esempio
         </button>
       </div>

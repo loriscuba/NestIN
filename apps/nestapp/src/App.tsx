@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, SECTIONS, classOfKid, cloudConfigured, firstName, useClasses, useClassesCloud, useCloud } from '@nestin/shared';
+import { BrandMark, SECTIONS, classOfKid, cloudConfigured, firstName, subscribeTables, supabase, useClasses, useClassesCloud, useCloud } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -9,7 +9,7 @@ import { Avvisi } from './pages/Avvisi';
 import { AvvisoDettaglio } from './pages/AvvisoDettaglio';
 import { Rette } from './pages/Rette';
 import { Colloqui } from './pages/Colloqui';
-import { CodeLogin, AccountMenu, DEMO_KEY } from './pages/Accesso';
+import { CodeLogin, AccountMenu } from './pages/Accesso';
 import { NotifyPrompt } from './NotifyPrompt';
 import { syncPush } from './push';
 
@@ -18,12 +18,30 @@ import { syncPush } from './push';
  * Per riattivarne una basta mettere `visible: true`.
  */
 const SECTIONS_APP = [
-  { to: '/', label: 'Colloqui', element: <Colloqui />, visible: true },
-  { to: '/oggi', label: 'Oggi', element: <Oggi />, visible: false },
-  { to: '/menu', label: 'Menù', element: <Menu />, visible: false },
-  { to: '/avvisi', label: 'Avvisi', element: <Avvisi />, visible: false },
-  { to: '/rette', label: 'Rette', element: <Rette />, visible: false }
+  { to: '/', label: 'Colloqui', element: <Colloqui />, visible: true, module: 'colloqui' },
+  { to: '/oggi', label: 'Oggi', element: <Oggi />, visible: false, module: 'diario' },
+  { to: '/menu', label: 'Menù', element: <Menu />, visible: false, module: 'pasti' },
+  { to: '/avvisi', label: 'Avvisi', element: <Avvisi />, visible: false, module: 'comunicazioni' },
+  { to: '/rette', label: 'Rette', element: <Rette />, visible: false, module: 'rette' }
 ];
+
+/** Moduli spenti dal superuser in NestIN: spariscono anche qui. */
+function useModulesOff(): Set<string> {
+  const cloud = useCloud();
+  const [off, setOff] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (cloud.role !== 'family' || !supabase) { setOff(new Set()); return; }
+    let alive = true;
+    const load = async () => {
+      const { data } = await supabase!.from('app_modules').select('key, enabled');
+      if (alive && data) setOff(new Set(data.filter((m) => !m.enabled).map((m) => m.key as string)));
+    };
+    void load();
+    const stop = subscribeTables('modules', ['app_modules'], () => void load());
+    return () => { alive = false; stop(); };
+  }, [cloud.role, cloud.userId]);
+  return off;
+}
 const HIDDEN_SUBPAGES = [
   { to: '/assenza', element: <Assenza />, parent: '/oggi' },
   { to: '/avvisi/:id', element: <AvvisoDettaglio />, parent: '/avvisi' }
@@ -32,14 +50,14 @@ const HIDDEN_SUBPAGES = [
 export function App() {
   const cloud = useCloud();
   useClassesCloud();
-  const [demo, setDemo] = useState(() => { try { return sessionStorage.getItem(DEMO_KEY) === '1'; } catch { return false; } });
+  const [demo, setDemo] = useState(false); // demo: solo in memoria, ricaricando si torna all'accesso
   const family = cloud.role === 'family';
   useEffect(() => { if (family) void syncPush(); }, [family, cloud.userId]);
 
   // Con il collegamento attivo, il genitore entra solo con il codice della scuola (o guarda la demo).
   if (cloudConfigured && cloud.role === 'loading') return <Shell><div className="phone-body"><div className="muted" style={{ margin: 'auto' }}>Caricamento…</div></div></Shell>;
   if (cloudConfigured && !family && !demo) return <Shell><CodeLogin onDemo={() => setDemo(true)} /></Shell>;
-  return <Main demo={!family} onExitDemo={() => { try { sessionStorage.removeItem(DEMO_KEY); } catch { /* ignore */ } setDemo(false); }} />;
+  return <Main demo={!family} onExitDemo={() => setDemo(false)} />;
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -50,7 +68,9 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
   const { child, kids, selectChild, newInvoices } = useStore();
   const cls = useClasses();
   const myClass = classOfKid(cls, child.id);
-  const tabs = SECTIONS_APP.filter((s) => s.visible);
+  const off = useModulesOff();
+  const shown = SECTIONS_APP.filter((s) => s.visible && !off.has(s.module));
+  const tabs = shown;
   const visibleTo = new Set(tabs.map((t) => t.to));
   return (
     <Shell>
@@ -76,9 +96,10 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
       </div>
       <div className="phone-body">
         <Routes>
-          {SECTIONS_APP.filter((s) => s.visible).map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
+          {shown.length === 0 && <Route path="*" element={<div className="muted" style={{ margin: 'auto' }}>Al momento non ci sono sezioni attive.</div>} />}
+          {shown.map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
           {HIDDEN_SUBPAGES.filter((p) => visibleTo.has(p.parent)).map((p) => <Route key={p.to} path={p.to} element={p.element} />)}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {shown.length > 0 && <Route path="*" element={<Navigate to={shown[0].to} replace />} />}
         </Routes>
       </div>
       {tabs.length > 1 && (

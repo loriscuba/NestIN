@@ -47,10 +47,11 @@ async function pushDiff(prev: Record<string, Invoice[]>, next: Record<string, In
  *   proprie, lo decide il database) e si aggiornano in tempo reale su tutti i dispositivi.
  * - Demo senza server: fatture di esempio in memoria.
  */
-export function useIssuedInvoices() {
+/** `manage`: il personale collegato con la sezione Fatturazione (permessi per ruolo); se omesso, l'Amministratore. */
+export function useIssuedInvoices(manage?: boolean) {
   const cloud = useCloud();
   /** Le fatture le leggono solo l'Amministratore (tutte) e la famiglia (le proprie). */
-  const admin = isAdmin(cloud);
+  const admin = cloud.role === 'staff' && (manage ?? isAdmin(cloud));
   const live = admin || cloud.role === 'family';
   const [local, setLocal] = useState<Record<string, Invoice[]>>(INITIAL_ISSUED);
   const [remote, setRemote] = useState<Record<string, Invoice[]> | null>(null);

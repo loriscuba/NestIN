@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useCloud, usePref } from '@nestin/shared';
 import { enablePush, permission, prefetchVapid, pushSupport } from './push';
 
-const DISMISS_KEY = 'nestapp.notify.later.v1';
 const LATER_DAYS = 7;
 /** Apre il popup da altri punti dell'app (es. dopo una prenotazione). */
 export const openNotifyPrompt = () => window.dispatchEvent(new Event('nestapp:notify'));
@@ -25,13 +25,17 @@ export function NotifyPrompt() {
 
   useEffect(() => {
     if (pushSupport() === 'ok') prefetchVapid();
-    let later = 0;
-    try { later = Number(localStorage.getItem(DISMISS_KEY) || 0); } catch { /* ignore */ }
+  }, []);
+  /** "Non ora" è salvato sull'account della famiglia (Supabase), non nel browser. */
+  const [later, setLater] = usePref<number>('notifichePiuTardi', 0);
+  const cloud = useCloud();
+  useEffect(() => {
+    if (cloud.role !== 'family') return;
     if (notifyWanted() && Date.now() - later > LATER_DAYS * 86400000) {
       const t = setTimeout(() => setOpen(true), 800);
       return () => clearTimeout(t);
     }
-  }, []);
+  }, [cloud.role, later]);
   useEffect(() => {
     const on = () => { setMsg(null); setOpen(true); };
     window.addEventListener('nestapp:notify', on);
@@ -39,7 +43,7 @@ export function NotifyPrompt() {
   }, []);
 
   if (!open) return null;
-  const later = () => { try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch { /* ignore */ } setOpen(false); };
+  const notNow = () => { setLater(Date.now()); setOpen(false); };
   const enable = async () => {
     setBusy(true);
     const err = await enablePush();
@@ -49,7 +53,7 @@ export function NotifyPrompt() {
   };
 
   return (
-    <div className="sheet-back" role="dialog" aria-modal="true" aria-labelledby="notify-title" onClick={(e) => { if (e.target === e.currentTarget) later(); }}>
+    <div className="sheet-back" role="dialog" aria-modal="true" aria-labelledby="notify-title" onClick={(e) => { if (e.target === e.currentTarget) notNow(); }}>
       <div className="sheet">
         <div style={{ fontSize: 34 }} aria-hidden>🔔</div>
         <h2 id="notify-title">Attivate le notifiche?</h2>
@@ -61,19 +65,19 @@ export function NotifyPrompt() {
               <li>Scegliete <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>.</li>
               <li>Aprite NestApp dall’icona sulla Home e toccate <b>Attiva notifiche</b>.</li>
             </ol>
-            <button className="pbtn primary" onClick={later}>Ho capito</button>
+            <button className="pbtn primary" onClick={notNow}>Ho capito</button>
           </>
         ) : sup === 'unsupported' ? (
           <>
             <div>Questo browser non riceve notifiche. Provate con Chrome su Android, o su iPhone con l’app aggiunta alla schermata Home.</div>
-            <button className="pbtn primary" onClick={later}>Ok</button>
+            <button className="pbtn primary" onClick={notNow}>Ok</button>
           </>
         ) : (
           <>
             <div>Vi avvisiamo <b>2 giorni prima del colloquio</b> e quando la maestra conferma la vostra prenotazione. Niente pubblicità.</div>
             {msg && <div className={`badge ${msg.ok ? 'ok' : 'bad'}`} role="status" style={{ whiteSpace: 'normal' }}>{msg.text}</div>}
             <button className="pbtn primary" disabled={busy} onClick={enable}>{busy ? 'Attivo…' : 'Attiva notifiche'}</button>
-            <button className="pbtn outline" onClick={later}>Non ora</button>
+            <button className="pbtn outline" onClick={notNow}>Non ora</button>
           </>
         )}
       </div>

@@ -1,5 +1,5 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, INITIAL_PAY, noticeVisibleTo, useCloud, useIssuedInvoices, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, INITIAL_PAY, noticeVisibleTo, subscribeTables, supabase, useCloud, useIssuedInvoices, type NoticeTarget, type PayStatus, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
 
 interface Absence { day: string; reason: string }
 
@@ -33,15 +33,70 @@ export function useStore(): Store {
   return c;
 }
 
-/** Stato in memoria (le fatture invece arrivano da NestIN). Quando ci sarà un backend, questo è il punto da sostituire con le chiamate API. */
+const todayRome = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+
+/** Dati della famiglia collegata, letti da Supabase (le regole RLS mostrano solo i propri figli). */
+interface FamilyData {
+  kids: Kid[];
+  familyId: number | null;
+  diary: Record<number, DiaryEntry[]>;
+  flags: Record<number, DiaryFlags>;
+  notices: Notice[];
+  replied: number[];
+  pay: Record<number, PayStatus>;
+  absences: Record<number, { id: number; day: string; reason: string }>;
+}
+
+async function fetchFamily(): Promise<FamilyData> {
+  const sb = supabase!;
+  const today = todayRome();
+  const [k, f, de, df, no, nr, fs, ab] = await Promise.all([
+    sb.from('kids').select('id, sec, name, info, family_id').order('id'),
+    sb.from('families').select('id').limit(1).maybeSingle(),
+    sb.from('diary_entries').select('kid_id, time, text').eq('day', today).order('time'),
+    sb.from('diary_flags').select('kid_id, cacca, nanna').eq('day', today),
+    sb.from('notices').select('id, title, body, target, action, done_label, date_label, created_at').order('created_at', { ascending: false }),
+    sb.from('notice_replies').select('notice_id'),
+    sb.from('fee_status').select('kid_id, status'),
+    sb.from('family_absences').select('id, kid_id, day, reason').order('created_at')
+  ]);
+  if (k.error) throw k.error;
+  const out: FamilyData = { kids: [], familyId: f.data?.id ?? null, diary: {}, flags: {}, notices: [], replied: [], pay: {}, absences: {} };
+  out.kids = (k.data as { id: number; sec: Kid['sec']; name: string; info: Partial<Kid> }[]).map((r) => ({
+    eta: '—', nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...r.info, id: r.id, sec: r.sec, name: r.name
+  }));
+  for (const r of de.data ?? []) (out.diary[r.kid_id] ??= []).push({ time: r.time, text: r.text });
+  for (const r of df.data ?? []) out.flags[r.kid_id] = { cacca: r.cacca, nanna: r.nanna };
+  out.notices = (no.data ?? []).map((r) => ({
+    id: r.id, title: r.title, body: r.body, target: r.target as NoticeTarget, action: r.action ?? undefined,
+    doneLabel: r.done_label ?? undefined, date: r.date_label, fresh: Date.now() - new Date(r.created_at).getTime() < 3 * 86400000
+  }));
+  out.replied = (nr.data ?? []).map((r) => r.notice_id);
+  for (const r of fs.data ?? []) out.pay[r.kid_id] = r.status as PayStatus;
+  for (const r of ab.data ?? []) out.absences[r.kid_id] = { id: r.id, day: r.day, reason: r.reason };
+  return out;
+}
+
+/** Famiglia collegata: tutto da Supabase. Demo: dati di esempio in memoria. Nel browser non si salva niente. */
 export function StoreProvider({ children }: { children: ReactNode }) {
   /** Famiglia collegata a Supabase: il suo bambino; altrimenti la famiglia demo. */
   const cloud = useCloud();
   const familyKids = cloud.role === 'family' && cloud.kidIds.length ? cloud.kidIds : [DEMO_CHILD_ID];
-  const kids = INITIAL_KIDS.filter((k) => familyKids.includes(k.id));
+  const family = cloud.role === 'family' && !!supabase;
+  const [fam, setFam] = useState<FamilyData | null>(null);
+  useEffect(() => {
+    if (!family) { setFam(null); return; }
+    let alive = true;
+    const load = () => fetchFamily().then((d) => { if (alive) setFam(d); }, () => {});
+    void load();
+    const off = subscribeTables('family', ['diary_entries', 'diary_flags', 'notices', 'fee_status', 'family_absences', 'kids'], () => void load());
+    return () => { alive = false; off(); };
+  }, [family, cloud.userId]);
+  const allKids = fam?.kids.length ? fam.kids : INITIAL_KIDS;
+  const kids = allKids.filter((k) => familyKids.includes(k.id));
   const [picked, setPicked] = useState<number | null>(null);
   const childId = picked != null && familyKids.includes(picked) ? picked : familyKids[0];
-  const child = INITIAL_KIDS.find((k) => k.id === childId) ?? INITIAL_KIDS.find((k) => k.id === DEMO_CHILD_ID)!;
+  const child = allKids.find((k) => k.id === childId) ?? INITIAL_KIDS.find((k) => k.id === DEMO_CHILD_ID)!;
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [absence, setAbsence] = useState<Absence | null>(null);
   const [paid, setPaid] = useState(INITIAL_PAY[child.id] === 'paid');
@@ -59,21 +114,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       child,
       kids: kids.length ? kids : [child],
       selectChild: setPicked,
-      diary: INITIAL_DIARY[child.id] ?? [],
-      diaryFlags: INITIAL_DIARY_FLAGS[child.id] ?? NO_DIARY_FLAGS,
-      notices: INITIAL_NOTICES.filter((n) => noticeVisibleTo(n.target, child.sec)),
-      done,
-      markDone: (id) => setDone((d) => ({ ...d, [id]: true })),
-      absence,
-      sendAbsence: setAbsence,
-      clearAbsence: () => setAbsence(null),
-      paid,
-      pay: () => setPaid(true),
+      diary: fam ? fam.diary[child.id] ?? [] : INITIAL_DIARY[child.id] ?? [],
+      diaryFlags: (fam ? fam.flags[child.id] : INITIAL_DIARY_FLAGS[child.id]) ?? NO_DIARY_FLAGS,
+      notices: (fam ? fam.notices : INITIAL_NOTICES).filter((n) => noticeVisibleTo(n.target, child.sec)),
+      done: fam ? { ...Object.fromEntries(fam.replied.map((id) => [id, true])), ...done } : done,
+      markDone: (id) => {
+        setDone((d) => ({ ...d, [id]: true }));
+        if (fam?.familyId != null) void supabase!.from('notice_replies').upsert({ notice_id: id, family_id: fam.familyId }, { ignoreDuplicates: true });
+      },
+      absence: fam ? fam.absences[child.id] ?? null : absence,
+      sendAbsence: (a) => {
+        if (fam) { void supabase!.from('family_absences').insert({ kid_id: child.id, day: a.day, reason: a.reason }); return; }
+        setAbsence(a);
+      },
+      clearAbsence: () => {
+        const cur = fam?.absences[child.id];
+        if (cur) { void supabase!.from('family_absences').delete().eq('id', cur.id); return; }
+        setAbsence(null);
+      },
+      paid: fam ? fam.pay[child.id] === 'paid' : paid,
+      pay: () => {
+        if (fam) { void supabase!.from('fee_status').update({ status: 'paid', updated_at: new Date().toISOString() }).eq('kid_id', child.id); return; }
+        setPaid(true);
+      },
       invoices,
       newInvoices,
       markInvoicesSeen: () => setSeen(invoices.map((i) => i.monthKey))
     }),
-    [child, familyKids.join(','), done, absence, paid, invoices, seen]
+    [child, familyKids.join(','), fam, done, absence, paid, invoices, seen]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

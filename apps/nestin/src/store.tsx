@@ -1,19 +1,26 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   INITIAL_COURSES, INITIAL_ENROLLMENTS, INITIAL_PAYERS, useSchoolBilling,
   type Course, type Payer, type SchoolBilling,
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { buildInvoices, isAdmin, monthOf, supabase, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
+import { buildInvoices, monthOf, supabase, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
 import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
+import { usePerms, type SectionKey } from './permissions';
+import { opsWrite, useOpsCloud, type OpsData } from './opsSync';
 
 export type Role = 'segreteria' | 'maestra';
+
+const nowIngresso = (): string =>
+  new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
 
 interface Store {
   role: Role;
   setRole: (r: Role) => void;
+  /** L'utente corrente vede questa sezione? (permessi del ruolo + moduli accesi) */
+  can: (key: SectionKey) => boolean;
   kids: Kid[];
   togglePresent: (id: number) => void;
   allPresent: (sec: Kid['sec']) => void;
@@ -75,6 +82,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Con l'accesso il ruolo lo decide l'account (Amministratore/Insegnante); nella demo senza accesso si sceglie dal menu. */
   const cloud = useCloud();
   const role: Role = cloud.role === 'staff' ? (cloud.staffRole === 'admin' ? 'segreteria' : 'maestra') : demoRole;
+  const { canRole } = usePerms();
+  const can = (key: SectionKey) => canRole(role, key);
   const [kids, setKids] = useState<Kid[]>(INITIAL_KIDS);
   const [pay, setPay] = useState(INITIAL_PAY);
   const [reminded, setReminded] = useState<Record<number, boolean>>({});
@@ -89,10 +98,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [enrollments, setEnrollments] = useState<Record<number, number[]>>(INITIAL_ENROLLMENTS);
   const [payers, setPayers] = useState<Record<number, Payer>>(INITIAL_PAYERS);
   /** Dati di chi emette le fatture: su Supabase, condivisi con NestApp. */
-  const { school, setSchool } = useSchoolBilling();
+  const billing = cloud.role === 'staff' && can('fatturazione');
+  const { school, setSchool } = useSchoolBilling(billing);
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
-  const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices();
+  const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices(billing);
   const [catError, setCatError] = useState<string | null>(null);
+  const [opsError, setOpsError] = useState<string | null>(null);
+  /** Presenze di oggi da Supabase (null = demo in memoria: valgono quelle dentro `kids`). */
+  const [att, setAtt] = useState<OpsData['attendance'] | null>(null);
+  const applyOps = (d: OpsData | null) => {
+    if (!d) { setAtt(null); return; }
+    setAtt(d.attendance); setDiary(d.diary); setDiaryFlags(d.diaryFlags); setAbsMon(d.absMon);
+    setPay(d.pay); setReminded(d.reminded); setNotices(d.notices);
+    if (d.costoPasto !== undefined) setCostoPasto(d.costoPasto);
+    if (d.costi) setCosti(d.costi);
+    if (d.attGen !== undefined) setAttGen(d.attGen);
+  };
+  /** Personale collegato: presenze, diario, pasti, rette, comunicazioni e costi stanno su Supabase. */
+  const live = useOpsCloud(applyOps, setOpsError);
+  /** Scrive su Supabase; se non riesce lo dice (la rilettura in tempo reale riallinea lo schermo). */
+  const save = (p: PromiseLike<{ error: unknown }>, what: string) => {
+    if (!live) return;
+    Promise.resolve(p).then((r) => setOpsError(r.error ? `Non sono riuscito a salvare ${what} su Supabase: forse il tuo ruolo non ha questa sezione.` : null),
+      () => setOpsError(`Non sono riuscito a salvare ${what} su Supabase: riprova.`));
+  };
+  /** Costo pasto e costi mensili: si salvano mezzo secondo dopo l'ultima modifica. */
+  const debounce = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const saveLater = (key: 'meal_cost' | 'costs', section: string, value: unknown) => {
+    if (!live) return;
+    clearTimeout(debounce.current[key]);
+    debounce.current[key] = setTimeout(() => save(opsWrite.setting(key, section, value), 'il valore'), 500);
+  };
+  const kidsView = useMemo(
+    () => (att ? kids.map((k) => ({ ...k, present: att[k.id]?.present ?? false, ingresso: att[k.id]?.ingresso ?? '—' })) : kids),
+    [kids, att]
+  );
   /** Personale collegato: anagrafica, listino e iscrizioni da Supabase (nel browser non si salva niente). */
   const applyCloud = (c: Partial<CloudCatalog>) => {
     if (c.kids) setKids(c.kids);
@@ -100,9 +140,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (c.courses) setCourses(c.courses);
     if (c.enrollments) setEnrollments(c.enrollments);
   };
-  const reloadCatalog = useCloudCatalog(courses, enrollments, applyCloud, setCatError);
+  const reloadCatalog = useCloudCatalog(courses, enrollments, applyCloud, setCatError, can('corsi') || can('fatturazione'));
   /** Amministratore collegato: le famiglie importate da XML vanno scritte su Supabase. */
-  const cloudAdmin = isAdmin(cloud) && !!supabase;
+  const cloudAdmin = billing && !!supabase;
 
   /** Ultimo numero di fattura usato nell'anno (la numerazione riparte a gennaio). */
   const lastSeq = (year: number): number =>
@@ -115,27 +155,63 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(
     () => ({
-      role, setRole, kids,
-      togglePresent: (id) => setKids((ks) => ks.map((k) => (k.id === id ? { ...k, present: !k.present, ingresso: !k.present ? '08:45' : '—' } : k))),
-      allPresent: (sec) => setKids((ks) => ks.map((k) => (k.sec === sec && !k.present ? { ...k, present: true, ingresso: '08:45' } : k))),
+      role, setRole, can, kids: kidsView,
+      togglePresent: (id) => {
+        if (att) {
+          const present = !att[id]?.present;
+          const row = { present, ingresso: present ? nowIngresso() : '—' };
+          setAtt({ ...att, [id]: row });
+          save(opsWrite.attendance([{ kid_id: id, ...row }]), 'la presenza');
+          return;
+        }
+        setKids((ks) => ks.map((k) => (k.id === id ? { ...k, present: !k.present, ingresso: !k.present ? '08:45' : '—' } : k)));
+      },
+      allPresent: (sec) => {
+        if (att) {
+          const rows = kidsView.filter((k) => k.sec === sec && !k.present).map((k) => ({ kid_id: k.id, present: true, ingresso: nowIngresso() }));
+          if (!rows.length) return;
+          setAtt({ ...att, ...Object.fromEntries(rows.map((r) => [r.kid_id, { present: true, ingresso: r.ingresso }])) });
+          save(opsWrite.attendance(rows), 'le presenze');
+          return;
+        }
+        setKids((ks) => ks.map((k) => (k.sec === sec && !k.present ? { ...k, present: true, ingresso: '08:45' } : k)));
+      },
       pay,
-      markPaid: (id) => setPay((p) => ({ ...p, [id]: 'paid' })),
+      markPaid: (id) => {
+        setPay((p) => ({ ...p, [id]: 'paid' }));
+        save(opsWrite.fees([{ kid_id: id, status: 'paid', reminded: !!reminded[id] }]), 'il pagamento');
+      },
       reminded,
-      remindAll: () => setReminded(Object.fromEntries(kids.filter((k) => pay[k.id] !== 'paid').map((k) => [k.id, true]))),
-      attGen, genAtt: () => setAttGen(true),
-      absMon, toggleAbsMon: (id) => setAbsMon((a) => ({ ...a, [id]: !a[id] })),
-      costoPasto, setCostoPasto,
-      costi, setCosto: (k, v) => setCosti((c) => ({ ...c, [k]: v })),
+      remindAll: () => {
+        const todo = kids.filter((k) => pay[k.id] !== 'paid');
+        setReminded(Object.fromEntries(todo.map((k) => [k.id, true])));
+        save(opsWrite.fees(todo.map((k) => ({ kid_id: k.id, status: pay[k.id] ?? 'wait', reminded: true }))), 'i promemoria');
+      },
+      attGen, genAtt: () => { setAttGen(true); save(opsWrite.setting('attestazioni', 'rette', true), 'le attestazioni'); },
+      absMon, toggleAbsMon: (id) => {
+        const absent = !absMon[id];
+        setAbsMon((a) => ({ ...a, [id]: absent }));
+        save(opsWrite.mealAbsence(id, absent), "l'assenza");
+      },
+      costoPasto, setCostoPasto: (v) => { setCostoPasto(v); saveLater('meal_cost', 'pasti', v); },
+      costi, setCosto: (k, v) => { const next = { ...costi, [k]: v }; setCosti(next); saveLater('costs', 'economico', next); },
       notices,
-      sendNotice: (title, body, target) => setNotices((n) => [{ id: Date.now(), title, body, target, date: DEMO_DATE_SHORT, fresh: true }, ...n]),
+      sendNotice: (title, body, target) => {
+        if (live) { save(opsWrite.notice(title, body, target), 'la comunicazione'); return; }
+        setNotices((n) => [{ id: Date.now(), title, body, target, date: DEMO_DATE_SHORT, fresh: true }, ...n]);
+      },
       diary,
-      addDiary: (kidId, text) => setDiary((d) => ({ ...d, [kidId]: [...(d[kidId] ?? []), { time: '14:30', text }] })),
+      addDiary: (kidId, text) => {
+        if (live) { save(opsWrite.diaryAdd(kidId, text), "l'annotazione"); return; }
+        setDiary((d) => ({ ...d, [kidId]: [...(d[kidId] ?? []), { time: '14:30', text }] }));
+      },
       diaryFlags,
-      toggleDiaryFlag: (kidId, flag) =>
-        setDiaryFlags((f) => {
-          const cur = f[kidId] ?? { cacca: false, nanna: false };
-          return { ...f, [kidId]: { ...cur, [flag]: !cur[flag] } };
-        }),
+      toggleDiaryFlag: (kidId, flag) => {
+        const cur = diaryFlags[kidId] ?? { cacca: false, nanna: false };
+        const next = { ...cur, [flag]: !cur[flag] };
+        setDiaryFlags((f) => ({ ...f, [kidId]: next }));
+        save(opsWrite.diaryFlags(kidId, next), 'il diario');
+      },
       courses,
       saveCourse: (c) => setCourses((cs) => (cs.some((x) => x.id === c.id) ? cs.map((x) => (x.id === c.id ? c : x)) : [...cs, c])),
       removeCourse: (id) => {
@@ -239,9 +315,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setKids((ks) => ks.filter((k) => k.id !== kidId));
         setEnrollments((e) => { const n = { ...e }; delete n[kidId]; return n; });
       },
-      syncError: invError ?? catError
+      syncError: invError ?? catError ?? opsError
     }),
-    [role, kids, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, catError, cloudAdmin]
+    [role, canRole, kids, kidsView, att, live, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, catError, opsError, cloudAdmin]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

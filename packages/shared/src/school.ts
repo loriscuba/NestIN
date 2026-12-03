@@ -15,7 +15,8 @@ export const PLACEHOLDER_IBAN = 'IT60X0542811101000000123456';
 export const loadSchool = (): SchoolBilling => SCHOOL_BILLING_DEFAULT;
 
 /** Dati di chi fattura: da Supabase quando si è collegati (li modifica solo il gestore), altrimenti quelli predefiniti. */
-export function useSchoolBilling() {
+/** `manage`: chi può modificarli (permesso Fatturazione); se omesso, l'Amministratore. */
+export function useSchoolBilling(manage?: boolean) {
   const cloud = useCloud();
   const live = isLive(cloud);
   const [school, setState] = useState<SchoolBilling>(loadSchool);
@@ -34,7 +35,7 @@ export function useSchoolBilling() {
   }, [live, cloud.role, cloud.staffRole, cloud.userId]);
   const setSchool = (s: SchoolBilling) => {
     setState(s);
-    if (isAdmin(cloud) && supabase) {
+    if (cloud.role === 'staff' && (manage ?? isAdmin(cloud)) && supabase) {
       void supabase.from('school_settings').upsert({ id: 1, data: s, updated_at: new Date().toISOString() });
     }
   };

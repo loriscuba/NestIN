@@ -45,7 +45,7 @@ export function Rette() {
         <h2>Rette di ottobre</h2>
         <div className="table-head" style={{ gridTemplateColumns: cols }}><span>Famiglia</span><span>Importo</span><span>Scadenza</span><span>Stato</span><span /></div>
         {kids.map((k) => {
-          const st = pay[k.id];
+          const st = pay[k.id] ?? 'wait';
           return (
             <div key={k.id} className="table-row" style={{ gridTemplateColumns: cols }}>
               <span style={{ display: 'flex', flexDirection: 'column' }}><b>Famiglia {lastName(k.name)}</b><span className="muted small">{firstName(k.name)} · {SECTIONS[k.sec].name}</span></span>
