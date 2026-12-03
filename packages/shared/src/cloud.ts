@@ -11,7 +11,7 @@ import { useSyncExternalStore } from 'react';
  * - gestore (tabella staff): legge e scrive tutto;
  * - famiglia: legge solo i propri figli e le proprie fatture;
  * - senza login: niente. In quel caso (o se Supabase non risponde, o mancano le variabili)
- *   le app lavorano come prima, con i dati di esempio e il localStorage del browser.
+ *   le app lavorano come prima, con i dati di esempio in memoria (niente salvato nel browser).
  */
 const URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
 const KEY = (import.meta.env.VITE_SUPABASE_KEY as string | undefined)?.trim();
@@ -51,7 +51,7 @@ export interface CloudState {
   email?: string;
   /** Bambini della famiglia collegata (solo per role = family) */
   kidIds: number[];
-  /** Messaggio se Supabase non risponde: si resta sui dati del browser */
+  /** Messaggio se Supabase non risponde: si resta sui dati di esempio */
   error?: string;
 }
 
@@ -75,7 +75,7 @@ async function resolve(): Promise<void> {
     if (kids.data.length) return set({ ...base, role: 'family', kidIds: kids.data.map((k) => k.id as number) });
     set({ ...base, role: 'other', kidIds: [] });
   } catch {
-    set({ role: 'local', kidIds: [], error: 'Supabase non risponde: uso i dati salvati in questo browser.' });
+    set({ role: 'local', kidIds: [], error: 'Supabase non risponde: riprova tra poco.' });
   }
 }
 

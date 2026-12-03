@@ -103,16 +103,12 @@ const INITIAL: MeetingSlot[] = [
 
 /**
  * Dove stanno i colloqui:
- * - senza accesso: localStorage (NestIN e NestApp aperte nello stesso browser vedono gli stessi slot);
+ * - nel browser non si salva niente; solo nella demo senza server ci sono slot di esempio in memoria;
  * - personale o famiglia collegati: tabella meeting_slots su Supabase, in tempo reale.
  *   Il personale scrive direttamente (regole RLS); la famiglia prenota e annulla solo con le
  *   funzioni book_meeting / cancel_meeting, che controllano figlio, slot e preavviso di 2 giorni.
  */
-const KEY = 'nestin.meetings.v1';
-const loadLocal = (): MeetingSlot[] => {
-  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch { /* ignore */ }
-  return INITIAL;
-};
+const loadLocal = (): MeetingSlot[] => structuredClone(INITIAL);
 const sortSlots = (s: MeetingSlot[]) => [...s].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
 let slotsState: MeetingSlot[] = loadLocal();
@@ -122,11 +118,6 @@ let snap = { slots: slotsState, source, error: meetingsError };
 const subs = new Set<() => void>();
 const emit = () => { snap = { slots: slotsState, source, error: meetingsError }; subs.forEach((l) => l()); };
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (e) => {
-    if (source === 'local' && e.key === KEY) { slotsState = loadLocal(); emit(); }
-  });
-}
 
 interface SlotRow {
   id: number; sec: SectionId; date: string; time: string; mins: number;
@@ -175,7 +166,6 @@ const remote = (fn: (sb: NonNullable<typeof supabase>) => PromiseLike<{ error: u
 
 const save = (fn: (s: MeetingSlot[]) => MeetingSlot[]) => {
   slotsState = sortSlots(fn(slotsState));
-  if (source === 'local') { try { localStorage.setItem(KEY, JSON.stringify(slotsState)); } catch { /* ignore */ } }
   meetingsError = null;
   emit();
 };

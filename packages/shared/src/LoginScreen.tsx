@@ -4,13 +4,13 @@ import { Login } from './CloudAccount';
 import { cloudConfigured, pingCloud, signOut, useCloud } from './cloud';
 
 const DEMO_KEY = 'nestin.demoMode';
-/** Modalità demo (dati del browser) scelta perché Supabase non risponde: vale solo per questa scheda. */
+/** Modalità demo (dati di esempio in memoria) scelta perché Supabase non risponde: vale solo per questa scheda. */
 export const isDemoMode = (): boolean => { try { return sessionStorage.getItem(DEMO_KEY) === '1'; } catch { return false; } };
 const setDemoMode = (on: boolean) => { try { on ? sessionStorage.setItem(DEMO_KEY, '1') : sessionStorage.removeItem(DEMO_KEY); } catch { /* ignore */ } };
 
 /**
  * Schermata di accesso mostrata all'apertura di NestIN, prima di qualsiasi pagina.
- * Se Supabase non è raggiungibile (o non configurato) si può entrare in modalità demo con i dati del browser.
+ * Se Supabase non è raggiungibile (o non configurato) si può entrare in modalità demo con dati di esempio (non salvati).
  */
 export function LoginScreen({ onDemo }: { onDemo: () => void }) {
   const cloud = useCloud();
@@ -52,7 +52,7 @@ export function LoginScreen({ onDemo }: { onDemo: () => void }) {
         {offline && cloud.role !== 'loading' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
             <div className="muted small">
-              {cloudConfigured ? 'Il server non risponde. Puoi lavorare in modalità demo con i dati salvati in questo browser.' : 'Collegamento al server non configurato in questa versione.'}
+              {cloudConfigured ? 'Il server non risponde. Puoi provare la demo con dati di esempio: niente viene salvato.' : 'Collegamento al server non configurato in questa versione.'}
             </div>
             <button className="btn outline" onClick={enterDemo}>Entra in modalità demo</button>
           </div>

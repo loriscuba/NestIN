@@ -7,7 +7,8 @@ import { subscribeTables, supabase, useCloud } from './cloud';
  * Classi composte da bambini e maestre associate alle classi o ai singoli bambini.
  * Il modo (per classe / per bambino) lo sceglie l'Amministratore in Impostazioni.
  *
- * Senza accesso: tutto nel browser (localStorage, condiviso con NestApp).
+ * Tutto sta su Supabase: nel browser non si salva niente. Solo nella demo senza server
+ * (Supabase non raggiungibile) si lavora su dati di esempio in memoria, persi ricaricando.
  * Personale collegato: da Supabase (tabelle classes, class_kids, teacher_links, school_prefs);
  * scrive solo l'Amministratore, le insegnanti leggono (regole RLS).
  */
@@ -40,34 +41,18 @@ const INITIAL: ClassesState = {
   ]
 };
 
-const KEY = 'nestin.classes.v1';
-const ME_KEY = 'nestin.meTeacher.v1';
-
-const loadLocal = (): ClassesState => {
-  try { const raw = localStorage.getItem(KEY); if (raw) return { ...INITIAL, ...JSON.parse(raw) }; } catch { /* ignore */ }
-  return INITIAL;
-};
+const loadLocal = (): ClassesState => structuredClone(INITIAL);
 
 /** Stato unico per tutta l'app (più pagine, stessi dati). */
 let state: ClassesState = loadLocal();
-/** 'local' = browser; 'admin' / 'teacher' = dati da Supabase. */
+/** 'local' = demo senza server (in memoria); 'admin' / 'teacher' = dati da Supabase. */
 let source = 'local' as 'local' | 'admin' | 'teacher' | 'family';
 let teachers: Teacher[] = DEMO_TEACHERS;
 let cloudError = null as string | null;
 const listeners = new Set<() => void>();
 let snapshot: { state: ClassesState; teachers: Teacher[]; source: typeof source; cloudError: string | null } = { state, teachers, source, cloudError };
 const emit = () => { snapshot = { state, teachers, source, cloudError }; listeners.forEach((l) => l()); };
-const setState = (s: ClassesState) => {
-  state = s;
-  if (source === 'local') { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ } }
-  emit();
-};
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (e) => {
-    if (source === 'local' && (e.key === KEY || e.key === null)) { state = loadLocal(); emit(); }
-  });
-}
+const setState = (s: ClassesState) => { state = s; emit(); };
 
 async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, myName?: string) {
   const sb = supabase!;
@@ -112,14 +97,14 @@ export function useClassesCloud() {
     const load = () => fetchCloud(role, cloud.userId!, cloud.name).then((r) => {
       if (!alive) return;
       source = role; teachers = r.teachers; state = r.state; cloudError = null; emit();
-    }, () => { if (alive) { cloudError = 'Supabase non risponde: classi e maestre dai dati di questo browser.'; emit(); } });
+    }, () => { if (alive) { cloudError = 'Supabase non risponde: non riesco a leggere classi e maestre. Riprova tra poco.'; emit(); } });
     void load();
     const off = subscribeTables('classes', ['classes', 'class_kids', 'teacher_links', 'school_prefs'], () => void load());
     return () => { alive = false; off(); };
   }, [role, cloud.userId, cloud.name]);
 }
 
-/** Esegue la scrittura su Supabase se l'Amministratore è collegato; altrimenti niente (resta nel browser). */
+/** Scrive su Supabase se l'Amministratore è collegato (nella demo senza server resta solo in memoria). */
 const remote = (fn: (sb: NonNullable<typeof supabase>) => PromiseLike<{ error: unknown }>) => {
   if (source !== 'admin' || !supabase) return;
   Promise.resolve(fn(supabase)).then((r) => {
@@ -209,8 +194,7 @@ export function teachersOfKid(s: ClassesState, kidId: number): string[] {
   return [...new Set(s.links.filter((l) => (s.mode === 'kid' ? l.kidId === kidId : cls && l.classId === cls.id)).map((l) => l.teacherId))];
 }
 
-/** Nella demo senza accesso, quale maestra sta usando NestIN (vista Insegnante). */
-export const loadMeTeacher = (): string => {
-  try { return localStorage.getItem(ME_KEY) || DEMO_TEACHERS[0].id; } catch { return DEMO_TEACHERS[0].id; }
-};
-export const saveMeTeacher = (id: string) => { try { localStorage.setItem(ME_KEY, id); } catch { /* ignore */ } };
+/** Nella demo senza server, quale maestra sta usando NestIN (vista Insegnante): solo in memoria. */
+let meTeacher = DEMO_TEACHERS[0].id;
+export const loadMeTeacher = (): string => meTeacher;
+export const saveMeTeacher = (id: string) => { meTeacher = id; };
