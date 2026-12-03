@@ -60,7 +60,7 @@ export const itDate = (iso: string): string => iso.split('-').reverse().join('/'
 
 /** Righe e totali della fattura mensile di un bambino: retta della sezione + corsi assegnati (+ bollo). */
 export function buildLines(kid: Kid, courseIds: number[], courses: Course[], school: SchoolBilling, monthLabel: string) {
-  const lines: InvoiceLine[] = [
+  const lines: InvoiceLine[] = kid.soloCorsi ? [] : [
     { desc: `Retta mensile ${monthLabel} – Sezione ${SECTIONS[kid.sec].name}`, amount: rettaOf(kid), natura: 'N4', kind: 'retta' }
   ];
   for (const c of courses) {

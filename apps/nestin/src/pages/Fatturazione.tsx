@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
+import { parseFatturaXml } from '../importXml';
 import { BOLLO_THRESHOLD, DEFAULT_MONTH, SCHOOL_MONTHS, buildLines, cap, itDate, monthOf, type Invoice } from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
 const ex = () => import('../exporters');
@@ -45,6 +46,7 @@ export function Fatturazione() {
 
   return (
     <section className="stack">
+      <ImportCard />
       <div className="card" style={{ padding: '18px 24px' }}>
         <div className="row between wrap">
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
@@ -208,6 +210,44 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
         <input type="checkbox" checked={value.bolloToFamily} onChange={(e) => onChange({ ...value, bolloToFamily: e.target.checked })} />
         Bollo a carico della famiglia
       </label>
+    </div>
+  );
+}
+
+/** Crea famiglia e prestazioni leggendo una fattura XML già emessa con il gestionale. */
+function ImportCard() {
+  const { importInvoice, importedKidIds, removeImported, kids, payers, enrollments, courses } = useStore();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const data = parseFatturaXml(await f.text());
+      const r = importInvoice(data);
+      setMsg({ ok: true, text: `${r.existing ? 'Famiglia già presente' : 'Aggiunta la famiglia'} ${data.payer.name} (CF ${data.payer.cf}) con ${r.courses.map((c) => `${c.name} ${eur2(c.price)}/mese`).join(', ')}. Ora scegli un mese non ancora fatturato e genera le fatture: la sua avrà solo la prestazione, senza retta.` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : 'File non valido.' });
+    }
+  };
+  const imported = kids.filter((k) => importedKidIds.includes(k.id));
+  return (
+    <div className="card">
+      <div className="row between wrap">
+        <div>
+          <h2>Aggiungi famiglia da una fattura del gestionale</h2>
+          <div className="muted small">Carica l'XML di una fattura già emessa: NestIN crea l'anagrafica del cliente e la prestazione con il suo prezzo. I dati restano solo in questo browser.</div>
+        </div>
+        <label className="btn outline" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
+          Carica fattura XML
+          <input type="file" accept=".xml,text/xml,application/xml" style={{ display: 'none' }} onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+      </div>
+      {msg && <div className="small" style={{ padding: '10px 14px', borderRadius: 12, background: msg.ok ? 'var(--ok-bg, #D9EFE2)' : 'var(--bad-bg, #FBE3E0)', color: msg.ok ? 'var(--ok-fg, #1E5B3E)' : 'var(--bad-fg, #8A2A1E)' }}>{msg.text}</div>}
+      {imported.map((k) => (
+        <div key={k.id} className="row between wrap small" style={{ gap: 8 }}>
+          <span><b>{k.name}</b> · CF {payers[k.id]?.cf} · {payers[k.id]?.address}, {payers[k.id]?.cap} {payers[k.id]?.city} ({payers[k.id]?.prov}) · {(enrollments[k.id] ?? []).map((id) => courses.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}</span>
+          <button className="btn ghost" style={{ fontSize: 14, color: 'var(--bad-fg)' }} onClick={() => removeImported(k.id)}>Rimuovi</button>
+        </div>
+      ))}
     </div>
   );
 }
