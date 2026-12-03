@@ -51,6 +51,21 @@
 .assign-sec { display: flex; flex-direction: column; gap: 8px; }
 .invoice-preview { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: var(--cream); }
 .invoice-preview .row { justify-content: space-between; }
+/* Slot automatici dei colloqui */
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }
+.cal-head { min-height: 36px; border: 0; background: transparent; color: var(--muted); font-weight: 700; font-size: 13px; border-radius: 10px; }
+.cal-head:hover { background: var(--cream); color: var(--navy); }
+.cal-day { min-height: 44px; border: 0; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-soft); font-weight: 700; color: var(--navy); }
+.cal-day.we { color: var(--muted); }
+.cal-day.on { background: var(--navy); color: #fff; box-shadow: none; }
+.cal-day:disabled { opacity: 0.35; cursor: default; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.steps button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: #fff; box-shadow: inset 0 0 0 1px #d9cfbc; font-weight: 700; color: var(--navy); font-size: 14px; }
+.steps li.on button { background: var(--navy); color: #fff; box-shadow: none; }
+.steps li.done button { background: var(--ok-bg); color: var(--ok-fg); box-shadow: none; }
+.steps button:disabled { opacity: 0.5; }
+.wizard-all { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 900px) { .wizard-all { grid-template-columns: minmax(0, 1fr); } }
 /* Agenda colloqui (settimana / mese) */
 .ag-toolbar { gap: 16px; }
 .ag-nav { padding: 0 16px; font-size: 22px; }

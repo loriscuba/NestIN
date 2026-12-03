@@ -22,6 +22,9 @@ La mappa sezioni → ruoli dell'interfaccia è in `apps/nestin/src/permissions.t
 | school_settings | legge e modifica | legge | legge (PDF) | niente |
 | invoices | tutto | niente | le proprie | niente |
 | staff | legge tutti | sé stesso | — | niente |
+| classes, class_kids | tutto | legge | la classe dei propri figli (class_kids) | niente |
+| teacher_links (maestra → classe o bambino) | tutto | i propri | niente | niente |
+| school_prefs (maestre per classe/bambino) | legge e modifica | legge | niente | niente |
 
 ## Gestione utenti
 

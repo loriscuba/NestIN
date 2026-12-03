@@ -1,47 +1,86 @@
 import { useState } from 'react';
-import { BOOKING_META, SECTIONS, SECTION_IDS, fmtDate, useMeetings, type SectionId } from '@nestin/shared';
+import {
+  BOOKING_META, DEMO_TEACHERS, SECTIONS, fmtDate, loadMeTeacher, saveMeTeacher, slotOfTeacher, useClasses, useCloud, useMeetings,
+  type MeetingSlot
+} from '@nestin/shared';
 import { useStore } from '../store';
+import { SlotWizard } from './SlotWizard';
 
 export function Colloqui() {
-  const { kids } = useStore();
-  const { slots, addSlot, removeSlot, setStatus } = useMeetings();
-  const [sec, setSec] = useState<SectionId>('farm');
-  const [date, setDate] = useState('2026-10-14');
-  const [time, setTime] = useState('16:30');
-  const [mins, setMins] = useState(20);
-  const list = slots.filter((s) => s.sec === sec);
+  const { kids, role } = useStore();
+  const cloud = useCloud();
+  const cls = useClasses();
+  const { slots, addSlots, removeSlot, removeSlots, setStatus } = useMeetings();
+  const admin = role === 'segreteria';
+  const loggedTeacher = cloud.role === 'staff' && cloud.staffRole === 'teacher' ? cloud.userId : undefined;
+  const [demoMe, setDemoMe] = useState(loadMeTeacher);
+  /** Amministratore: '' = tutte le maestre */
+  const [pick, setPick] = useState('');
+  const meId = admin ? pick : loggedTeacher ?? demoMe;
+  const me = cls.teachers.find((t) => t.id === meId) ?? (loggedTeacher ? { id: loggedTeacher, name: cloud.name || 'Io' } : undefined);
+
+  const list = meId ? slots.filter((s) => slotOfTeacher(s, meId, cls)) : slots;
   const pending = list.filter((s) => s.booking?.status === 'attesa').length;
-  const cols = 'minmax(0,2fr) minmax(0,3fr) minmax(0,2fr) minmax(0,3fr)';
+  const freeIds = list.filter((s) => !s.booking || s.booking.status === 'rifiutato').map((s) => s.id);
+  const cols = 'minmax(0,2fr) minmax(0,2fr) minmax(0,2fr) minmax(0,2fr) minmax(0,3fr)';
+
+  const audience = (s: MeetingSlot) => {
+    if (s.kidIds) return `${s.kidIds.length} bambini di ${s.teacherName ?? 'una maestra'}`;
+    if (s.classId != null) return `Classe ${cls.classes.find((c) => c.id === s.classId)?.name ?? '—'}`;
+    return `Sezione ${SECTIONS[s.sec].name}`;
+  };
 
   return (
     <section className="stack">
-      <div className="row wrap" style={{ gap: 8 }}>
-        {SECTION_IDS.map((id) => (
-          <button key={id} className={`chip${sec === id ? ' on' : ''}`} onClick={() => setSec(id)}>{SECTIONS[id].name}</button>
-        ))}
-      </div>
-      <div className="card">
-        <h2>Nuovo slot di ricevimento · {SECTIONS[sec].name}</h2>
-        <div className="row wrap" style={{ gap: 8, alignItems: 'end' }}>
-          <label className="label">Giorno<input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-          <label className="label">Ora<input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
-          <label className="label">Durata (min)<input className="input" type="number" min={5} step={5} value={mins} onChange={(e) => setMins(Number(e.target.value))} /></label>
-          <button className="btn primary" disabled={!date || !time} onClick={() => addSlot(sec, date, time, mins || 20)}>Aggiungi slot</button>
+      {cls.cloudError && <div className="badge warn" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{cls.cloudError}</div>}
+      {admin ? (
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className={`chip${pick === '' ? ' on' : ''}`} onClick={() => setPick('')}>Tutte le maestre</button>
+          {cls.teachers.map((t) => (
+            <button key={t.id} className={`chip${pick === t.id ? ' on' : ''}`} onClick={() => setPick(t.id)}>{t.name}</button>
+          ))}
         </div>
-      </div>
+      ) : !loggedTeacher && (
+        <label className="row" style={{ gap: 8 }}>
+          <span className="label">Demo: stai usando NestIN come</span>
+          <select className="input" style={{ width: 'auto' }} value={demoMe} onChange={(e) => { setDemoMe(e.target.value); saveMeTeacher(e.target.value); }}>
+            {DEMO_TEACHERS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+      )}
+
+      {me ? (
+        <SlotWizard key={me.id} teacherId={me.id} teacherName={me.name} cls={cls} kids={kids} existing={slots} onCreate={addSlots} />
+      ) : (
+        <div className="card sun">
+          <strong>Scegli una maestra per creare i suoi slot</strong>
+          <div className="muted">
+            {cls.teachers.length ? 'Tocca il nome di una maestra qui sopra.' : 'Non ci sono ancora Insegnanti: creale in Utenti e assegnale in Classi.'}
+          </div>
+        </div>
+      )}
+
       <div className="card">
         <div className="row between wrap">
-          <h2>Agenda colloqui</h2>
-          {pending > 0 && <span className="badge warn">{pending} da confermare</span>}
+          <h2>Agenda colloqui{me ? ` · ${me.name}` : ''}</h2>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {pending > 0 && <span className="badge warn">{pending} da confermare</span>}
+            {freeIds.length > 1 && (
+              <button className="btn ghost" onClick={() => { if (window.confirm(`Eliminare i ${freeIds.length} slot liberi mostrati?`)) removeSlots(freeIds); }}>
+                Elimina i {freeIds.length} slot liberi
+              </button>
+            )}
+          </div>
         </div>
-        <div className="table-head" style={{ gridTemplateColumns: cols }}><span>Quando</span><span>Famiglia</span><span>Stato</span><span /></div>
-        {list.length === 0 && <div className="muted">Nessuno slot per questa sezione.</div>}
+        <div className="table-head" style={{ gridTemplateColumns: cols }}><span>Quando</span><span>Per chi</span><span>Famiglia</span><span>Stato</span><span /></div>
+        {list.length === 0 && <div className="muted">Nessuno slot: creali qui sopra.</div>}
         {list.map((s) => {
           const b = s.booking;
           const kid = b && kids.find((k) => k.id === b.kidId);
           return (
             <div key={s.id} className="table-row" style={{ gridTemplateColumns: cols }}>
-              <span><b>{fmtDate(s.date)}</b> {s.time} · {s.mins}′</span>
+              <span><b>{fmtDate(s.date)}</b> {s.time} · {s.mins}′{!meId && s.teacherName && <div className="small muted">{s.teacherName}</div>}</span>
+              <span className="small">{audience(s)}</span>
               <span>{kid ? <><b>{kid.name}</b>{b?.note && <div className="small muted">{b.note}</div>}</> : <span className="muted">Libero</span>}</span>
               <span>{b ? <span className={`badge ${BOOKING_META[b.status].cls}`}>{BOOKING_META[b.status].label}</span> : '—'}</span>
               <span className="row wrap" style={{ gap: 6 }}>

@@ -8,3 +8,4 @@ export * from './invoices';
 export * from './school';
 export * from './cloud';
 export { CloudAccount } from './CloudAccount';
+export * from './classes';

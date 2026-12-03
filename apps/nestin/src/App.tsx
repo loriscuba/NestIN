@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { BrandMark, CloudAccount, DEMO_DATE, useCloud } from '@nestin/shared';
+import { BrandMark, CloudAccount, DEMO_DATE, useClassesCloud, useCloud } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
 import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
@@ -14,6 +14,8 @@ import { Economico } from './pages/Economico';
 import { Corsi } from './pages/Corsi';
 import { Fatturazione } from './pages/Fatturazione';
 import { Colloqui } from './pages/Colloqui';
+import { Classi } from './pages/Classi';
+import { Impostazioni } from './pages/Impostazioni';
 import { Agenda } from './pages/Agenda';
 
 const ITEMS = SECTIONS_MAP;
@@ -21,6 +23,7 @@ const ITEMS = SECTIONS_MAP;
 export function App() {
   const { role, setRole, syncError } = useStore();
   const cloud = useCloud();
+  useClassesCloud();
   const staffLogged = cloud.role === 'staff';
   const { pathname } = useLocation();
   const visible = ITEMS.filter((i) => i.roles.includes(role));
@@ -73,6 +76,8 @@ export function App() {
             <Route path="/corsi" element={<Corsi />} />
             <Route path="/fatturazione" element={<Fatturazione />} />
             <Route path="/economico" element={<Economico />} />
+            <Route path="/classi" element={<Classi />} />
+            <Route path="/impostazioni" element={<Impostazioni />} />
             <Route path="/utenti" element={<Utenti />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

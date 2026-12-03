@@ -1,0 +1,247 @@
+import { useMemo, useState } from 'react';
+import {
+  DEMO_TODAY, SECTIONS, classesOfTeacher, fmtDate, kidsOfTeacher, overlaps, planSlots,
+  type ClassesState, type Kid, type MeetingSlot, type SlotDraft
+} from '@nestin/shared';
+
+const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+const WEEKDAYS_LONG = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
+const DURATIONS = [10, 15, 20, 30, 45];
+const GAPS = [0, 5, 10];
+const STEPS = ['Giorni', 'Orari', 'Durata', 'Per chi', 'Riepilogo'];
+
+const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+/** 0 = lunedì … 6 = domenica */
+const weekday = (y: number, m: number, d: number) => (new Date(Date.UTC(y, m, d)).getUTCDay() + 6) % 7;
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const monthLabel = (y: number, m: number) =>
+  new Date(Date.UTC(y, m, 1)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** Calendario del mese: si toccano i giorni in cui la maestra è disponibile. */
+function DayPicker({ dates, setDates }: { dates: string[]; setDates: (d: string[]) => void }) {
+  const [ym, setYm] = useState(() => { const [y, m] = DEMO_TODAY.split('-').map(Number); return { y, m: m - 1 }; });
+  const { y, m } = ym;
+  const n = daysIn(y, m);
+  const lead = weekday(y, m, 1);
+  const open = (d: number) => iso(y, m, d) > DEMO_TODAY;
+  const toggle = (day: string) => setDates(dates.includes(day) ? dates.filter((x) => x !== day) : [...dates, day].sort());
+  const shift = (k: number) => setYm(({ y, m }) => { const t = y * 12 + m + k; return { y: Math.floor(t / 12), m: t % 12 }; });
+  /** Tutti i (lunedì, martedì…) ancora disponibili del mese, oppure li toglie se c'erano già tutti. */
+  const byWeekday = (wd: number) => {
+    const all = Array.from({ length: n }, (_, i) => i + 1).filter((d) => weekday(y, m, d) === wd && open(d)).map((d) => iso(y, m, d));
+    const every = all.length > 0 && all.every((d) => dates.includes(d));
+    setDates(every ? dates.filter((d) => !all.includes(d)) : [...new Set([...dates, ...all])].sort());
+  };
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="row between">
+        <button type="button" className="btn ghost" onClick={() => shift(-1)} aria-label="Mese precedente">‹</button>
+        <strong style={{ textTransform: 'capitalize' }}>{monthLabel(y, m)}</strong>
+        <button type="button" className="btn ghost" onClick={() => shift(1)} aria-label="Mese successivo">›</button>
+      </div>
+      <div className="cal">
+        {WEEKDAYS.map((w, i) => (
+          <button type="button" key={w} className="cal-head" title={`Tutti i ${WEEKDAYS_LONG[i]} del mese`} onClick={() => byWeekday(i)}>{w}</button>
+        ))}
+        {Array.from({ length: lead }, (_, i) => <span key={`e${i}`} />)}
+        {Array.from({ length: n }, (_, i) => {
+          const d = i + 1;
+          const day = iso(y, m, d);
+          const on = dates.includes(day);
+          return (
+            <button type="button" key={day} disabled={!open(d)} aria-pressed={on}
+              className={`cal-day${on ? ' on' : ''}${weekday(y, m, d) >= 5 ? ' we' : ''}`} onClick={() => toggle(day)}>{d}</button>
+          );
+        })}
+      </div>
+      <div className="small muted">Tocca i giorni, oppure il nome del giorno in alto per prenderli tutti nel mese (es. tutti i martedì).</div>
+      {dates.length > 0 && (
+        <div className="row wrap" style={{ gap: 6 }}>
+          {dates.map((d) => (
+            <button type="button" key={d} className="chip on" style={{ minHeight: 36, padding: '0 12px' }} onClick={() => toggle(d)} title="Togli">
+              {fmtDate(d)} ✕
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Ranges({ ranges, setRanges }: { ranges: { from: string; to: string }[]; setRanges: (r: { from: string; to: string }[]) => void }) {
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {ranges.map((r, i) => (
+        <div key={i} className="row wrap" style={{ gap: 8, alignItems: 'end' }}>
+          <label className="label">Dalle<input className="input" type="time" value={r.from}
+            onChange={(e) => setRanges(ranges.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} /></label>
+          <label className="label">Alle<input className="input" type="time" value={r.to}
+            onChange={(e) => setRanges(ranges.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)))} /></label>
+          {ranges.length > 1 && <button type="button" className="btn ghost" onClick={() => setRanges(ranges.filter((_, j) => j !== i))}>Togli</button>}
+        </div>
+      ))}
+      <div><button type="button" className="btn outline" onClick={() => setRanges([...ranges, { from: '14:00', to: '15:00' }])}>+ Aggiungi un’altra fascia</button></div>
+    </div>
+  );
+}
+
+function Duration({ mins, setMins, gap, setGap }: { mins: number; setMins: (n: number) => void; gap: number; setGap: (n: number) => void }) {
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="label">Durata di ogni colloquio</div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        {DURATIONS.map((d) => <button type="button" key={d} className={`chip${mins === d ? ' on' : ''}`} onClick={() => setMins(d)}>{d} min</button>)}
+        <label className="row" style={{ gap: 6 }}>
+          <span className="small muted">Altro</span>
+          <input className="input" style={{ width: 90 }} type="number" min={5} step={5} value={mins} onChange={(e) => setMins(Math.max(5, Number(e.target.value) || 0))} />
+        </label>
+      </div>
+      <div className="label">Pausa tra un colloquio e l’altro</div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        {GAPS.map((g) => <button type="button" key={g} className={`chip${gap === g ? ' on' : ''}`} onClick={() => setGap(g)}>{g === 0 ? 'Nessuna' : `${g} min`}</button>)}
+      </div>
+    </div>
+  );
+}
+
+interface Props {
+  teacherId: string;
+  teacherName: string;
+  cls: ClassesState;
+  kids: Kid[];
+  existing: MeetingSlot[];
+  onCreate: (drafts: SlotDraft[]) => void;
+}
+
+/**
+ * Generazione automatica degli slot di colloquio: giorni dal calendario, fasce orarie,
+ * durata (e pausa), poi per una classe o per tutti i bambini assegnati alla maestra.
+ * "Guidata" = un passo alla volta; "Veloce" = tutto su una schermata.
+ */
+export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCreate }: Props) {
+  const [guided, setGuided] = useState(true);
+  const [step, setStep] = useState(0);
+  const [dates, setDates] = useState<string[]>([]);
+  const [ranges, setRanges] = useState([{ from: '16:30', to: '18:00' }]);
+  const [mins, setMins] = useState(20);
+  const [gap, setGap] = useState(0);
+  const myClasses = classesOfTeacher(cls, teacherId);
+  const myKids = kidsOfTeacher(cls, teacherId);
+  const [target, setTarget] = useState<string>('');
+  const [done, setDone] = useState<string | null>(null);
+  const tgt = target || (myClasses[0] ? `class:${myClasses[0].id}` : 'kids');
+
+  const plan = useMemo(() => planSlots({ dates, ranges, mins, gap }), [dates, ranges, mins, gap]);
+  const perDay = useMemo(() => planSlots({ dates: ['x'], ranges, mins, gap }).length, [ranges, mins, gap]);
+  const mine = existing.filter((s) => s.teacherId === teacherId);
+  const fresh = plan.filter((p) => !mine.some((s) => overlaps({ ...p, mins }, s)));
+  const skipped = plan.length - fresh.length;
+
+  const targetClass = tgt.startsWith('class:') ? cls.classes.find((c) => c.id === Number(tgt.slice(6))) : undefined;
+  const targetKids = targetClass ? targetClass.kidIds : myKids;
+  const firstKid = kids.find((k) => targetKids.includes(k.id));
+  const sec = targetClass?.sec ?? firstKid?.sec ?? 'farm';
+  const targetLabel = targetClass ? `la classe ${targetClass.name}` : `tutti i bambini assegnati a ${teacherName}`;
+
+  const create = () => {
+    const drafts: SlotDraft[] = fresh.map((p) => ({
+      sec, date: p.date, time: p.time, mins, teacherId, teacherName,
+      ...(targetClass ? { classId: targetClass.id } : { kidIds: [...myKids] })
+    }));
+    onCreate(drafts);
+    setDone(`Creati ${drafts.length} slot per ${targetLabel}${skipped ? ` (${skipped} saltati perché già occupati)` : ''}. Le famiglie li vedono subito in NestApp.`);
+    setDates([]); setStep(0);
+  };
+
+  const issues = [
+    !dates.length && 'Scegli almeno un giorno.',
+    !perDay && 'Le fasce orarie sono troppo corte per la durata scelta.',
+    !targetKids.length && 'Non ci sono bambini a cui offrire gli slot: controlla classi e maestre in Classi.'
+  ].filter(Boolean) as string[];
+  const stepOk = [dates.length > 0, perDay > 0, mins > 0, targetKids.length > 0, issues.length === 0 && fresh.length > 0];
+
+  const parts = [
+    <DayPicker key="d" dates={dates} setDates={setDates} />,
+    <div key="o" className="stack" style={{ gap: 8 }}>
+      <Ranges ranges={ranges} setRanges={setRanges} />
+      <div className="small muted">Gli slot partono dall’inizio di ogni fascia e si fermano quando non c’è più spazio per un colloquio intero.</div>
+    </div>,
+    <div key="t" className="stack" style={{ gap: 8 }}>
+      <Duration mins={mins} setMins={setMins} gap={gap} setGap={setGap} />
+      <div className="badge info" style={{ alignSelf: 'flex-start' }}>{perDay} slot per giorno</div>
+    </div>,
+    <div key="p" className="stack" style={{ gap: 8 }}>
+      {myClasses.map((c) => (
+        <label key={c.id} className={`flagchk${tgt === `class:${c.id}` ? ' on' : ''}`}>
+          <input type="radio" name="target" checked={tgt === `class:${c.id}`} onChange={() => setTarget(`class:${c.id}`)} />
+          Solo la classe {c.name} · {c.kidIds.length} bambini
+        </label>
+      ))}
+      <label className={`flagchk${tgt === 'kids' ? ' on' : ''}`}>
+        <input type="radio" name="target" checked={tgt === 'kids'} onChange={() => setTarget('kids')} disabled={!myKids.length} />
+        Tutti i bambini assegnati a {teacherName} · {myKids.length}
+      </label>
+      {!myClasses.length && !myKids.length && <div className="small muted">Questa maestra non ha ancora classi o bambini: l’Amministratore li assegna in Classi.</div>}
+    </div>,
+    <div key="r" className="stack" style={{ gap: 8 }}>
+      <div><b>{fresh.length} slot</b> da {mins} min per {targetLabel}, in {dates.length} {dates.length === 1 ? 'giorno' : 'giorni'}.</div>
+      {skipped > 0 && <div className="small muted">{skipped} orari saltati perché {teacherName} ha già uno slot in quel momento.</div>}
+      {fresh.length > 0 && fresh.length < targetKids.length && (
+        <div className="xml-warn">Ci sono {targetKids.length} bambini e solo {fresh.length} slot: alcune famiglie non troveranno posto.</div>
+      )}
+      <div className="stack" style={{ gap: 4 }}>
+        {[...new Set(fresh.map((p) => p.date))].map((d) => (
+          <div key={d} className="small"><b>{fmtDate(d)}</b>: {fresh.filter((p) => p.date === d).map((p) => p.time).join(' · ')}</div>
+        ))}
+      </div>
+      {issues.map((i) => <div key={i} className="badge warn" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>{i}</div>)}
+    </div>
+  ];
+
+  return (
+    <div className="card">
+      <div className="row between wrap">
+        <h2>Crea gli slot in automatico · {teacherName}</h2>
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className={`chip${guided ? ' on' : ''}`} onClick={() => setGuided(true)}>Guidata</button>
+          <button type="button" className={`chip${!guided ? ' on' : ''}`} onClick={() => setGuided(false)}>Tutto insieme</button>
+        </div>
+      </div>
+      {done && <div className="badge ok" role="status" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{done}</div>}
+
+      {guided ? (
+        <>
+          <ol className="steps" aria-label="Passi">
+            {STEPS.map((s, i) => (
+              <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''}>
+                <button type="button" onClick={() => setStep(i)} disabled={i > step && !stepOk.slice(0, i).every(Boolean)}>{i + 1}. {s}</button>
+              </li>
+            ))}
+          </ol>
+          <div className="label">{['Quali giorni sei disponibile?', 'In quali orari?', 'Quanto dura ogni colloquio?', 'Per chi sono gli slot?', 'Controlla e crea'][step]}</div>
+          {parts[step]}
+          <div className="row" style={{ gap: 8 }}>
+            {step > 0 && <button type="button" className="btn outline" onClick={() => setStep(step - 1)}>Indietro</button>}
+            {step < 4
+              ? <button type="button" className="btn primary" disabled={!stepOk[step]} onClick={() => { setDone(null); setStep(step + 1); }}>Avanti</button>
+              : <button type="button" className="btn primary" disabled={!stepOk[4]} onClick={create}>Crea {fresh.length} slot</button>}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="wizard-all">
+            <div className="stack" style={{ gap: 6 }}><div className="label">1. Giorni</div>{parts[0]}</div>
+            <div className="stack">
+              <div className="stack" style={{ gap: 6 }}><div className="label">2. Orari</div>{parts[1]}</div>
+              <div className="stack" style={{ gap: 6 }}>{parts[2]}</div>
+              <div className="stack" style={{ gap: 6 }}><div className="label">3. Per chi</div>{parts[3]}</div>
+            </div>
+          </div>
+          <div className="stack" style={{ gap: 6 }}><div className="label">Riepilogo</div>{parts[4]}</div>
+          <div><button type="button" className="btn primary" disabled={!stepOk[4]} onClick={create}>Crea {fresh.length} slot</button></div>
+        </>
+      )}
+      <div className="small muted">Sezione di riferimento: {SECTIONS[sec].name}. Gli slot già prenotati non vengono mai toccati.</div>
+    </div>
+  );
+}

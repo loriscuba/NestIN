@@ -1,10 +1,70 @@
 import { useEffect, useState } from 'react';
-import type { SectionId } from './types';
+import type { Kid, SectionId } from './types';
+import { classesOfTeacher, type ClassesState } from './classes';
 
 /** Colloqui genitori-maestra: slot per sezione, prenotazioni con conferma della maestra. */
 export type BookingStatus = 'attesa' | 'confermato' | 'rifiutato';
 export interface Booking { kidId: number; status: BookingStatus; note?: string }
-export interface MeetingSlot { id: number; sec: SectionId; date: string; time: string; mins: number; booking?: Booking }
+export interface MeetingSlot {
+  id: number;
+  /** Sezione (slot creati prima delle classi: li vede la sezione intera) */
+  sec: SectionId;
+  date: string;
+  time: string;
+  mins: number;
+  booking?: Booking;
+  /** Maestra che riceve */
+  teacherId?: string;
+  teacherName?: string;
+  /** Slot per una classe: lo possono prenotare le famiglie dei bambini della classe */
+  classId?: number;
+  /** Slot per i bambini di una maestra: solo questi bambini possono prenotarlo */
+  kidIds?: number[];
+}
+
+/** Lo slot è prenotabile dalla famiglia di questo bambino? */
+export function slotVisibleTo(s: MeetingSlot, kid: Kid, cls: ClassesState): boolean {
+  if (s.kidIds) return s.kidIds.includes(kid.id);
+  if (s.classId != null) {
+    const c = cls.classes.find((x) => x.id === s.classId);
+    return c ? c.kidIds.includes(kid.id) : s.sec === kid.sec;
+  }
+  return s.sec === kid.sec;
+}
+
+/** Bozza di slot da creare (senza id e prenotazione). */
+export type SlotDraft = Omit<MeetingSlot, 'id' | 'booking'>;
+
+const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+/** Orari di partenza degli slot dentro una fascia (es. 16:30–18:00, 20 min, 5 di pausa → 16:30, 16:55, 17:20). */
+export function slotTimes(from: string, to: string, mins: number, gap = 0): string[] {
+  if (!from || !to || mins <= 0) return [];
+  const out: string[] = [];
+  for (let t = toMin(from); t + mins <= toMin(to); t += mins + Math.max(0, gap)) out.push(toTime(t));
+  return out;
+}
+
+export interface SlotPlan {
+  dates: string[];
+  ranges: { from: string; to: string }[];
+  mins: number;
+  gap: number;
+}
+
+/** Tutti gli slot del piano (giorni × fasce orarie), in ordine. */
+export function planSlots(p: SlotPlan): { date: string; time: string }[] {
+  const times = [...new Set(p.ranges.flatMap((r) => slotTimes(r.from, r.to, p.mins, p.gap)))].sort();
+  return [...p.dates].sort().flatMap((date) => times.map((time) => ({ date, time })));
+}
+
+/** Uno slot nuovo si sovrappone a uno esistente della stessa maestra (o della stessa sezione, se senza maestra)? */
+export function overlaps(a: { date: string; time: string; mins: number }, b: { date: string; time: string; mins: number }): boolean {
+  if (a.date !== b.date) return false;
+  const s1 = toMin(a.time), s2 = toMin(b.time);
+  return s1 < s2 + b.mins && s2 < s1 + a.mins;
+}
 
 /** "Oggi" della demo (ISO) e preavviso minimo per modificare/annullare. */
 export const DEMO_TODAY = '2026-10-02';
@@ -57,6 +117,12 @@ export function useMeetings() {
     slots,
     addSlot: (sec: SectionId, date: string, time: string, mins: number) =>
       save((s) => [...s, { id: Date.now(), sec, date, time, mins }]),
+    /** Crea tanti slot in un colpo (generazione automatica). */
+    addSlots: (drafts: SlotDraft[]) => {
+      const base = Date.now();
+      save((s) => [...s, ...drafts.map((d, i) => ({ ...d, id: base + i }))]);
+    },
+    removeSlots: (ids: number[]) => save((s) => s.filter((x) => !ids.includes(x.id))),
     removeSlot: (id: number) => save((s) => s.filter((x) => x.id !== id)),
     /** Maestra: conferma o rifiuta una richiesta. */
     setStatus: (id: number, status: BookingStatus) =>
@@ -67,4 +133,13 @@ export function useMeetings() {
         x.id === id ? { ...x, booking: { kidId, status: 'attesa' as const, note } } : x.id === fromId ? { ...x, booking: undefined } : x)),
     cancel: (id: number) => patch(id, undefined)
   };
+}
+
+/**
+ * Lo slot è della maestra? Sì se l'ha creato lei (teacherId); gli slot vecchi senza maestra
+ * contano per le maestre delle classi di quella sezione.
+ */
+export function slotOfTeacher(s: MeetingSlot, teacherId: string, cls: ClassesState): boolean {
+  if (s.teacherId) return s.teacherId === teacherId;
+  return classesOfTeacher(cls, teacherId).some((c) => c.sec === s.sec);
 }
