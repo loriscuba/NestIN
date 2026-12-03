@@ -1,0 +1,116 @@
+import { useEffect, useRef } from 'react';
+import { subscribeTables, supabase, useCloud, type Course, type Kid, type Payer } from '@nestin/shared';
+
+/** Anagrafica e listino come arrivano da Supabase. */
+export interface CloudCatalog {
+  kids: Kid[];
+  payers: Record<number, Payer>;
+  courses: Course[];
+  enrollments: Record<number, number[]>;
+}
+
+async function fetchCourses() {
+  const sb = supabase!;
+  const [c, e] = await Promise.all([
+    sb.from('courses').select('id, name, price, hours, descr').order('id'),
+    sb.from('enrollments').select('kid_id, course_id')
+  ]);
+  if (c.error) throw c.error;
+  if (e.error) throw e.error;
+  const courses: Course[] = c.data.map((r) => ({ id: r.id, name: r.name, price: Number(r.price), hours: Number(r.hours), desc: r.descr }));
+  const enrollments: Record<number, number[]> = {};
+  for (const r of e.data) (enrollments[r.kid_id] ??= []).push(r.course_id);
+  return { courses, enrollments };
+}
+
+async function fetchKids() {
+  const { data, error } = await supabase!.from('kids').select('id, sec, name, info, families(payer)').order('id');
+  if (error) throw error;
+  const kids: Kid[] = [];
+  const payers: Record<number, Payer> = {};
+  for (const r of data as unknown as { id: number; sec: Kid['sec']; name: string; info: Partial<Kid>; families: { payer: Payer } | null }[]) {
+    kids.push({ eta: '—', nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...r.info, id: r.id, sec: r.sec, name: r.name });
+    if (r.families?.payer) payers[r.id] = r.families.payer;
+  }
+  return { kids, payers };
+}
+
+const pairs = (e: Record<number, number[]>, kidIds: Set<number>) =>
+  new Set(Object.entries(e).flatMap(([k, cs]) => (kidIds.has(Number(k)) ? cs.map((c) => `${k}:${c}`) : [])));
+
+/**
+ * Per il gestore collegato: carica bambini, intestatari, listino corsi e iscrizioni da Supabase,
+ * poi salva lì ogni modifica a corsi e iscrizioni (anche da altri dispositivi, in tempo reale).
+ * Presenze, diario & co. restano per ora solo in memoria, come prima.
+ */
+export function useCloudCatalog(
+  courses: Course[], enrollments: Record<number, number[]>,
+  apply: (c: Partial<CloudCatalog>) => void, onError: (msg: string | null) => void
+) {
+  const cloud = useCloud();
+  const staff = cloud.role === 'staff' && !!supabase;
+  /** Ultimo stato noto di Supabase: serve a capire cosa è cambiato in locale. */
+  const snap = useRef<{ courses: Course[]; enrollments: Record<number, number[]>; kidIds: Set<number> } | null>(null);
+
+  useEffect(() => {
+    if (!staff) { snap.current = null; return; }
+    let alive = true;
+    const loadCourses = async (kidIds: Set<number>) => {
+      const c = await fetchCourses();
+      if (!alive) return;
+      snap.current = { ...c, kidIds };
+      apply(c);
+    };
+    (async () => {
+      try {
+        const k = await fetchKids();
+        if (!alive) return;
+        apply(k);
+        await loadCourses(new Set(k.kids.map((x) => x.id)));
+        onError(null);
+      } catch {
+        onError('Supabase non risponde: lavoro sui dati di questo browser.');
+      }
+    })();
+    const off = subscribeTables('catalog', ['courses', 'enrollments'], () => {
+      if (snap.current) loadCourses(snap.current.kidIds).catch(() => {});
+    });
+    return () => { alive = false; off(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staff, cloud.userId]);
+
+  // Salva su Supabase le differenze di listino e iscrizioni.
+  useEffect(() => {
+    const s = snap.current;
+    if (!staff || !s) return;
+    const sb = supabase!;
+    const prevById = new Map(s.courses.map((c) => [c.id, c]));
+    const upserts = courses.filter((c) => JSON.stringify(prevById.get(c.id)) !== JSON.stringify(c));
+    const removed = s.courses.filter((c) => !courses.some((x) => x.id === c.id)).map((c) => c.id);
+    const before = pairs(s.enrollments, s.kidIds);
+    const after = pairs(enrollments, s.kidIds);
+    const add = [...after].filter((p) => !before.has(p));
+    const del = [...before].filter((p) => !after.has(p));
+    if (!upserts.length && !removed.length && !add.length && !del.length) return;
+    snap.current = { ...s, courses, enrollments };
+    (async () => {
+      if (upserts.length) {
+        const { error } = await sb.from('courses').upsert(upserts.map((c) => ({ id: c.id, name: c.name, price: c.price, hours: c.hours, descr: c.desc })));
+        if (error) throw error;
+      }
+      if (removed.length) { const { error } = await sb.from('courses').delete().in('id', removed); if (error) throw error; }
+      if (add.length) {
+        const rows = add.map((p) => { const [k, c] = p.split(':').map(Number); return { kid_id: k, course_id: c }; });
+        const { error } = await sb.from('enrollments').upsert(rows, { ignoreDuplicates: true });
+        if (error) throw error;
+      }
+      for (const p of del) {
+        const [k, c] = p.split(':').map(Number);
+        const { error } = await sb.from('enrollments').delete().eq('kid_id', k).eq('course_id', c);
+        if (error) throw error;
+      }
+      onError(null);
+    })().catch(() => onError('Non sono riuscito a salvare corsi o iscrizioni su Supabase: riprova.'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staff, courses, enrollments]);
+}

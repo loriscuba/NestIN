@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { BrandMark, DEMO_DATE } from '@nestin/shared';
+import { BrandMark, CloudAccount, DEMO_DATE } from '@nestin/shared';
 import { useStore, type Role } from './store';
 import { Dashboard } from './pages/Dashboard';
 import { Presenze } from './pages/Presenze';
@@ -29,7 +29,7 @@ const ITEMS: Item[] = [
 ];
 
 export function App() {
-  const { role, setRole } = useStore();
+  const { role, setRole, syncError } = useStore();
   const { pathname } = useLocation();
   const visible = ITEMS.filter((i) => i.roles.includes(role));
   const current = ITEMS.find((i) => i.path === pathname) ?? ITEMS[0];
@@ -45,13 +45,16 @@ export function App() {
               <NavLink key={i.path} to={i.path} end className={({ isActive }) => (isActive ? 'active' : '')}>{i.label}</NavLink>
             ))}
           </nav>
-          <label className="role">
-            Accedi come
-            <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-              <option value="segreteria">Segreteria</option>
-              <option value="maestra">Maestra</option>
-            </select>
-          </label>
+          <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+            <label className="role">
+              Vista
+              <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+                <option value="segreteria">Segreteria</option>
+                <option value="maestra">Maestra</option>
+              </select>
+            </label>
+            <CloudAccount who="gestore" />
+          </div>
         </div>
       </header>
       <main className="page">
@@ -59,6 +62,7 @@ export function App() {
           <h1>{current.title}</h1>
           <div className="muted" style={{ marginTop: 2 }}>NestIN · {DEMO_DATE} · Demo con dati di esempio</div>
         </div>
+        {syncError && <div className="badge warn" role="status" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{syncError}</div>}
         {allowed ? (
           <Routes>
             <Route path="/" element={<Dashboard />} />

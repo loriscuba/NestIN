@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, INITIAL_PAY, noticeVisibleTo, useIssuedInvoices, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
+import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, INITIAL_PAY, noticeVisibleTo, useCloud, useIssuedInvoices, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
 
 interface Absence { day: string; reason: string }
 
@@ -32,7 +32,10 @@ export function useStore(): Store {
 
 /** Stato in memoria (le fatture invece arrivano da NestIN). Quando ci sarà un backend, questo è il punto da sostituire con le chiamate API. */
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const child = INITIAL_KIDS.find((k) => k.id === DEMO_CHILD_ID)!;
+  /** Famiglia collegata a Supabase: il suo bambino; altrimenti la famiglia demo. */
+  const cloud = useCloud();
+  const childId = cloud.role === 'family' && cloud.kidIds.length ? cloud.kidIds[0] : DEMO_CHILD_ID;
+  const child = INITIAL_KIDS.find((k) => k.id === childId) ?? INITIAL_KIDS.find((k) => k.id === DEMO_CHILD_ID)!;
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [absence, setAbsence] = useState<Absence | null>(null);
   const [paid, setPaid] = useState(INITIAL_PAY[child.id] === 'paid');

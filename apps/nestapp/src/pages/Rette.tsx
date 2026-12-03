@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_MONTH, loadSchool, SECTIONS, cap, eur, eur2, itDate, monthOf, type Invoice } from '@nestin/shared';
+import { DEFAULT_MONTH, useSchoolBilling, SECTIONS, cap, eur, eur2, itDate, monthOf, type Invoice, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 
 /** jsPDF si carica solo quando il genitore scarica una fattura. */
-async function downloadPdf(inv: Invoice) {
+async function downloadPdf(inv: Invoice, school: SchoolBilling) {
   const p = await import('@nestin/shared/invoicePdf');
-  p.download(p.invoicesPdf([inv], loadSchool()), `${p.fileBase(inv)}.pdf`);
+  p.download(p.invoicesPdf([inv], school), `${p.fileBase(inv)}.pdf`);
 }
 
 export function Rette() {
   const { child, paid, pay, invoices, newInvoices, markInvoicesSeen } = useStore();
   const [busy, setBusy] = useState<string | null>(null);
+  /** Dati di chi fattura: da Supabase se la famiglia ha fatto l'accesso, altrimenti dal browser. */
+  const { school } = useSchoolBilling();
   const month = monthOf(DEFAULT_MONTH);
   const current = invoices.find((i) => i.monthKey === DEFAULT_MONTH);
   const amount = current ? current.total : SECTIONS[child.sec].retta;
@@ -25,7 +27,7 @@ export function Rette() {
 
   const get = async (inv: Invoice) => {
     setBusy(inv.number);
-    try { await downloadPdf(inv); } finally { setBusy(null); }
+    try { await downloadPdf(inv, school); } finally { setBusy(null); }
   };
 
   return (
