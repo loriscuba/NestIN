@@ -182,3 +182,14 @@ export function subscribeTables(name: string, tables: string[], onChange: () => 
   ch.subscribe();
   return () => { void sb.removeChannel(ch); };
 }
+
+/** true se il server Supabase risponde (una lettura senza login: torna vuota, ma senza errori). */
+export async function pingCloud(): Promise<boolean> {
+  if (!supabase) return false;
+  try {
+    const { error } = await supabase.from('school_settings').select('id').limit(1);
+    return !error;
+  } catch {
+    return false;
+  }
+}
