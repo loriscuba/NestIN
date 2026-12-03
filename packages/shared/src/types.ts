@@ -12,6 +12,8 @@ export interface Kid {
   delega: string;
   present: boolean;
   ingresso: string;
+  /** Iscritto solo ai corsi (es. corso di inglese): in fattura niente retta di sezione */
+  soloCorsi?: boolean;
 }
 
 export interface Notice {
@@ -67,6 +69,8 @@ export interface Payer {
   city: string;
   prov: string;
   email: string;
+  /** In fattura il nome va scritto così com'è (Denominazione), come fa il gestionale */
+  denominazione?: boolean;
 }
 
 /** Dati dell'asilo che compaiono in fattura (cedente/prestatore). */

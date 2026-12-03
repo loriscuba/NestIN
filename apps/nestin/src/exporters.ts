@@ -112,9 +112,10 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
     <CessionarioCommittente>
       <DatiAnagrafici>
         <CodiceFiscale>${x(inv.payer.cf)}</CodiceFiscale>
-        <Anagrafica>
+        <Anagrafica>${inv.payer.denominazione ? `
+          <Denominazione>${x(inv.payer.name)}</Denominazione>` : `
           <Nome>${x(nome)}</Nome>
-          <Cognome>${x(cognome)}</Cognome>
+          <Cognome>${x(cognome)}</Cognome>`}
         </Anagrafica>
       </DatiAnagrafici>
       <Sede>

@@ -6,6 +6,7 @@ import {
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
 import { buildInvoices, monthOf, useIssuedInvoices, type Invoice } from '@nestin/shared';
+import { loadImports, saveImports, type ImportedInvoice, type LocalImports } from './importXml';
 
 export type Role = 'segreteria' | 'maestra';
 
@@ -51,6 +52,10 @@ interface Store {
   /** Annulla l'ultimo lotto emesso dell'anno (per correggere e rigenerare) */
   cancelInvoices: (monthKey: string) => void;
   canCancel: (monthKey: string) => boolean;
+  /** Crea famiglia, bambino e prestazioni da una fattura XML del gestionale (salvati solo in questo browser) */
+  importInvoice: (data: ImportedInvoice) => { kid: Kid; courses: Course[]; existing: boolean };
+  importedKidIds: number[];
+  removeImported: (kidId: number) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -64,7 +69,8 @@ export function useStore(): Store {
 /** Stato in memoria (ricaricando si riparte dai dati finti), tranne le fatture emesse che sono condivise con NestApp. */
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role>('segreteria');
-  const [kids, setKids] = useState<Kid[]>(INITIAL_KIDS);
+  const [imports, setImports] = useState<LocalImports>(loadImports);
+  const [kids, setKids] = useState<Kid[]>(() => [...INITIAL_KIDS, ...imports.kids]);
   const [pay, setPay] = useState(INITIAL_PAY);
   const [reminded, setReminded] = useState<Record<number, boolean>>({});
   const [attGen, setAttGen] = useState(false);
@@ -74,9 +80,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState(INITIAL_NOTICES);
   const [diary, setDiary] = useState(INITIAL_DIARY);
   const [diaryFlags, setDiaryFlags] = useState(INITIAL_DIARY_FLAGS);
-  const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
-  const [enrollments, setEnrollments] = useState<Record<number, number[]>>(INITIAL_ENROLLMENTS);
-  const [payers] = useState<Record<number, Payer>>(INITIAL_PAYERS);
+  const [courses, setCourses] = useState<Course[]>(() => [...INITIAL_COURSES, ...imports.courses]);
+  const [enrollments, setEnrollments] = useState<Record<number, number[]>>(() => ({ ...INITIAL_ENROLLMENTS, ...imports.enrollments }));
+  const [payers, setPayers] = useState<Record<number, Payer>>(() => ({ ...INITIAL_PAYERS, ...imports.payers }));
   /** Dati di chi emette le fatture: salvati nel browser, condivisi con NestApp. */
   const { school, setSchool } = useSchoolBilling();
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
@@ -152,9 +158,53 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return next;
         });
       },
-      canCancel
+      canCancel,
+      importedKidIds: imports.kids.map((k) => k.id),
+      importInvoice: (data) => {
+        const norm = (s: string) => s.trim().toLowerCase();
+        // Prestazioni: riusa quelle del listino con lo stesso nome, altrimenti le crea.
+        let nextCourseId = Math.max(1000, ...courses.map((c) => c.id)) + 1;
+        const newCourses: Course[] = [];
+        const used: Course[] = data.services.map((s) => {
+          const found = [...courses, ...newCourses].find((c) => norm(c.name) === norm(s.name));
+          if (found) return found;
+          const c: Course = { id: nextCourseId++, name: s.name, price: s.price, hours: 1, desc: `Importato dalla fattura ${data.numero}` };
+          newCourses.push(c);
+          return c;
+        });
+        const courseIds = used.map((c) => c.id);
+        const same = Object.entries(payers).find(([, p]) => p.cf && p.cf.toUpperCase() === data.payer.cf.toUpperCase());
+        const existingKid = same ? kids.find((k) => k.id === Number(same[0])) : undefined;
+        const kid: Kid = existingKid ?? {
+          id: Math.max(1000, ...kids.map((k) => k.id)) + 1, sec: 'ocean', name: data.payer.name, eta: '—',
+          nota: '', contatto: data.payer.name, delega: '—', present: false, ingresso: '—', soloCorsi: true
+        };
+        const enr = [...new Set([...(enrollments[kid.id] ?? []), ...courseIds])];
+        setCourses((cs) => [...cs, ...newCourses]);
+        setEnrollments((e) => ({ ...e, [kid.id]: enr }));
+        if (!existingKid) { setKids((ks) => [...ks, kid]); setPayers((ps) => ({ ...ps, [kid.id]: data.payer })); }
+        const imp: LocalImports = {
+          kids: existingKid ? imports.kids : [...imports.kids, kid],
+          payers: existingKid ? imports.payers : { ...imports.payers, [kid.id]: data.payer },
+          courses: [...imports.courses, ...newCourses],
+          enrollments: { ...imports.enrollments, [kid.id]: enr }
+        };
+        setImports(imp); saveImports(imp);
+        return { kid, courses: used, existing: !!existingKid };
+      },
+      removeImported: (kidId) => {
+        const imp: LocalImports = {
+          ...imports,
+          kids: imports.kids.filter((k) => k.id !== kidId),
+          payers: Object.fromEntries(Object.entries(imports.payers).filter(([k]) => Number(k) !== kidId)),
+          enrollments: Object.fromEntries(Object.entries(imports.enrollments).filter(([k]) => Number(k) !== kidId))
+        };
+        setImports(imp); saveImports(imp);
+        setKids((ks) => ks.filter((k) => k.id !== kidId));
+        setEnrollments((e) => { const n = { ...e }; delete n[kidId]; return n; });
+      }
     }),
-    [role, kids, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices]
+    [role, kids, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, imports]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

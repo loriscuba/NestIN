@@ -27,7 +27,7 @@ export const PAY_META: Record<PayStatus, { label: string; cls: string }> = {
 
 export const secClass = (s: SectionId): string => s;
 export const secName = (s: SectionId): string => SECTIONS[s].name;
-export const rettaOf = (k: Kid): number => SECTIONS[k.sec].retta;
+export const rettaOf = (k: Kid): number => (k.soloCorsi ? 0 : SECTIONS[k.sec].retta);
 
 export const targetClass = (t: NoticeTarget): string => (t === 'Tutti' ? 'navy-soft' : t.toLowerCase());
 /** Un avviso è visibile a una sezione se è per Tutti o per quella sezione. */
