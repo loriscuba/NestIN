@@ -46,6 +46,8 @@ export interface CloudState {
   role: CloudRole;
   /** Solo per il personale (role = staff) */
   staffRole?: StaffRole;
+  /** Superuser (solo Loris): l'unico che accende e spegne i moduli dell'applicazione */
+  superuser?: boolean;
   name?: string;
   userId?: string;
   email?: string;
@@ -66,10 +68,10 @@ async function resolve(): Promise<void> {
     const user = session?.user;
     if (!user) return set({ role: 'local', kidIds: [] });
     const base = { userId: user.id, email: user.email ?? undefined };
-    const staff = await supabase.from('staff').select('role, active, name').eq('user_id', user.id).maybeSingle();
+    const staff = await supabase.from('staff').select('role, active, name, is_superuser').eq('user_id', user.id).maybeSingle();
     if (staff.error) throw staff.error;
     if (staff.data && !staff.data.active) return set({ ...base, role: 'other', kidIds: [], error: 'Questo account è disattivato.' });
-    if (staff.data) return set({ ...base, role: 'staff', staffRole: staff.data.role as StaffRole, name: staff.data.name || undefined, kidIds: [] });
+    if (staff.data) return set({ ...base, role: 'staff', staffRole: staff.data.role as StaffRole, superuser: staff.data.is_superuser === true, name: staff.data.name || undefined, kidIds: [] });
     const kids = await supabase.from('kids').select('id');
     if (kids.error) throw kids.error;
     if (kids.data.length) return set({ ...base, role: 'family', kidIds: kids.data.map((k) => k.id as number) });
@@ -97,7 +99,7 @@ export const isLive = (c: CloudState): boolean => c.role === 'staff' || c.role =
 export const isAdmin = (c: CloudState): boolean => c.role === 'staff' && c.staffRole === 'admin';
 
 /** Utente del personale come lo vede l'Amministratore. */
-export interface StaffUser { user_id: string; email: string | null; username: string | null; name: string; role: StaffRole; active: boolean; created_at: string }
+export interface StaffUser { user_id: string; email: string | null; username: string | null; name: string; role: StaffRole; active: boolean; is_superuser?: boolean; created_at: string }
 export type StaffAction =
   | { action: 'list' }
   | { action: 'create'; email: string; username?: string; name: string; role: StaffRole }

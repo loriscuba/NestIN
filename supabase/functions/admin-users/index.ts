@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data: who } = await db.auth.getUser(token);
   if (!who?.user) return fail('Accesso richiesto.', 401);
-  const me = await db.from('staff').select('role, active').eq('user_id', who.user.id).maybeSingle();
+  const me = await db.from('staff').select('role, active, is_superuser').eq('user_id', who.user.id).maybeSingle();
   if (me.data?.role !== 'admin' || !me.data.active) return fail('Solo un Amministratore può gestire gli utenti.', 403);
 
   let body: Record<string, unknown>;
@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
   const userId = typeof body.userId === 'string' ? body.userId : '';
 
   const list = async () => {
-    const { data, error } = await db.from('staff').select('user_id, email, username, name, role, active, created_at').order('created_at');
+    const { data, error } = await db.from('staff').select('user_id, email, username, name, role, active, is_superuser, created_at').order('created_at');
     if (error) throw error;
     return data;
   };
@@ -67,6 +67,19 @@ Deno.serve(async (req) => {
     const { data } = await db.from('staff').select('user_id').eq('username', u).neq('user_id', exclude || '00000000-0000-0000-0000-000000000000').maybeSingle();
     return !!data;
   };
+
+  /**
+   * Il superuser (Loris) non si tocca: nessun altro può cambiargli nome utente, ruolo, stato o password.
+   * Lui stesso non può cambiarsi ruolo né disattivarsi. Il flag superuser non si assegna da qui (solo dal database).
+   */
+  const iAmSuperuser = me.data?.is_superuser === true;
+  if (userId && ['update', 'setActive', 'resetPassword'].includes(action)) {
+    const target = await db.from('staff').select('is_superuser').eq('user_id', userId).maybeSingle();
+    if (target.data?.is_superuser) {
+      if (!iAmSuperuser) return fail('Il superuser può essere modificato solo da sé stesso.', 403);
+      if (action === 'setActive' || body.role !== undefined) return fail('Il superuser non può essere disattivato né cambiare ruolo.', 403);
+    }
+  }
 
   try {
     switch (action) {

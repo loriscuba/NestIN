@@ -1,0 +1,150 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { subscribeTables, supabase, useCloud } from '@nestin/shared';
+import type { Role } from './store';
+
+/**
+ * Sezioni di NestIN, permessi per ruolo e moduli.
+ *
+ * - Permessi: l'Amministratore sceglie quali sezioni vede ciascun ruolo (pagina Permessi).
+ *   Salvati su Supabase (tabella role_permissions) e applicati anche nel database (regole RLS
+ *   con private.can): nascondere il menu non basta.
+ * - Moduli: solo il superuser li accende o spegne (pagina Moduli, tabella app_modules).
+ *   Un modulo spento sparisce per tutti, Amministratori compresi.
+ * - Utenti e Permessi sono sempre e solo dell'Amministratore; Moduli solo del superuser.
+ *
+ * Internamente 'segreteria' = Amministratore e 'maestra' = Insegnante.
+ */
+export const ROLE_LABEL: Record<Role, string> = { segreteria: 'Amministratore', maestra: 'Insegnante' };
+/** Ruolo dell'app → ruolo nel database */
+export const DB_ROLE: Record<Role, 'admin' | 'teacher'> = { segreteria: 'admin', maestra: 'teacher' };
+
+export type SectionKey =
+  | 'panoramica' | 'presenze' | 'diario' | 'bambini' | 'comunicazioni' | 'agenda' | 'colloqui' | 'pasti'
+  | 'rette' | 'corsi' | 'fatturazione' | 'economico' | 'classi' | 'impostazioni' | 'utenti' | 'permessi' | 'moduli';
+
+export interface Section {
+  key: SectionKey;
+  path: string;
+  label: string;
+  title: string;
+  /** Ruoli che la vedono finché l'Amministratore non cambia i permessi */
+  roles: Role[];
+  why: string;
+  /** Non configurabile: Utenti e Permessi sempre all'Amministratore, Moduli al superuser */
+  locked?: 'admin' | 'superuser';
+  /** Si può spegnere come modulo (le sezioni di base restano sempre accese) */
+  module?: boolean;
+}
+const ALL: Role[] = ['segreteria', 'maestra'];
+const ADMIN: Role[] = ['segreteria'];
+
+export const SECTIONS_MAP: Section[] = [
+  { key: 'panoramica', path: '/', label: 'Panoramica', title: 'Panoramica', roles: ALL, why: 'La giornata della scuola; le voci economiche seguono i permessi di Rette e Pasti.' },
+  { key: 'presenze', path: '/presenze', label: 'Presenze', title: 'Presenze di oggi', roles: ALL, module: true, why: 'Le insegnanti segnano entrate e uscite in sezione.' },
+  { key: 'diario', path: '/diario', label: 'Diario', title: 'Diario della giornata', roles: ALL, module: true, why: 'Le insegnanti scrivono alle famiglie com’è andata la giornata.' },
+  { key: 'bambini', path: '/bambini', label: 'Bambini', title: 'Bambini', roles: ALL, module: true, why: 'Allergie, deleghe e contatti servono in sezione; rette e corsi seguono i permessi di Rette e Corsi.' },
+  { key: 'comunicazioni', path: '/comunicazioni', label: 'Comunicazioni', title: 'Comunicazioni', roles: ALL, module: true, why: 'Avvisi alle famiglie, anche dalla singola sezione.' },
+  { key: 'agenda', path: '/agenda', label: 'Agenda', title: 'Agenda colloqui', roles: ALL, module: true, why: 'Le insegnanti vedono in settimana o nel mese i colloqui prenotati dai genitori.' },
+  { key: 'colloqui', path: '/colloqui', label: 'Colloqui', title: 'Colloqui con le famiglie', roles: ALL, module: true, why: 'Le insegnanti creano gli slot (anche in automatico) e confermano gli incontri.' },
+  { key: 'pasti', path: '/pasti', label: 'Pasti', title: 'Pasti di lunedì', roles: ADMIN, module: true, why: 'Ordini, costi e spesa della cucina sono gestione amministrativa.' },
+  { key: 'rette', path: '/rette', label: 'Rette', title: 'Rette', roles: ADMIN, module: true, why: 'Pagamenti delle famiglie: dati economici riservati.' },
+  { key: 'corsi', path: '/corsi', label: 'Corsi', title: 'Listino corsi', roles: ADMIN, module: true, why: 'Prezzi e iscrizioni ai corsi a pagamento.' },
+  { key: 'fatturazione', path: '/fatturazione', label: 'Fatturazione', title: 'Fatturazione mensile', roles: ADMIN, module: true, why: 'Fatture, dati fiscali e codici fiscali dei genitori.' },
+  { key: 'economico', path: '/economico', label: 'Economico', title: 'Economico', roles: ADMIN, module: true, why: 'Ricavi, costi e margini della scuola.' },
+  { key: 'classi', path: '/classi', label: 'Classi', title: 'Classi e maestre', roles: ADMIN, module: true, why: 'Composizione delle classi e maestre associate.' },
+  { key: 'impostazioni', path: '/impostazioni', label: 'Impostazioni', title: 'Impostazioni', roles: ADMIN, module: true, why: 'Regole generali della scuola, es. maestre per classe o per bambino.' },
+  { key: 'utenti', path: '/utenti', label: 'Utenti', title: 'Utenti e ruoli', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore crea, modifica e disattiva gli account.' },
+  { key: 'permessi', path: '/permessi', label: 'Permessi', title: 'Permessi per ruolo', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore sceglie quali sezioni vede ciascun ruolo.' },
+  { key: 'moduli', path: '/moduli', label: 'Moduli', title: 'Moduli dell’applicazione', roles: [], locked: 'superuser', why: 'Solo il superuser accende o spegne i moduli, per tutti.' }
+];
+
+export const CONFIGURABLE = SECTIONS_MAP.filter((s) => !s.locked);
+export const MODULES = SECTIONS_MAP.filter((s) => s.module);
+
+type Perms = Record<Role, Record<string, boolean>>;
+const DEFAULT_PERMS: Perms = {
+  segreteria: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, s.roles.includes('segreteria')])),
+  maestra: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, s.roles.includes('maestra')]))
+};
+const DEFAULT_MODULES: Record<string, boolean> = Object.fromEntries(MODULES.map((m) => [m.key, true]));
+
+interface PermsCtx {
+  /** Permessi caricati da Supabase (false nella demo senza server: valgono i predefiniti, in memoria) */
+  live: boolean;
+  perms: Perms;
+  modules: Record<string, boolean>;
+  superuser: boolean;
+  /** Il ruolo indicato vede la sezione? (modulo acceso + permesso del ruolo, o sezione riservata) */
+  canRole: (role: Role, key: SectionKey) => boolean;
+  setPerm: (role: Role, key: SectionKey, allowed: boolean) => Promise<string | null>;
+  setModule: (key: SectionKey, enabled: boolean) => Promise<string | null>;
+}
+
+const Ctx = createContext<PermsCtx | null>(null);
+
+export function usePerms(): PermsCtx {
+  const c = useContext(Ctx);
+  if (!c) throw new Error('PermissionsProvider mancante');
+  return c;
+}
+
+export function PermissionsProvider({ children }: { children: ReactNode }) {
+  const cloud = useCloud();
+  const live = cloud.role === 'staff' && !!supabase;
+  const superuser = live && cloud.superuser === true;
+  const [perms, setPerms] = useState<Perms>(DEFAULT_PERMS);
+  const [modules, setModules] = useState<Record<string, boolean>>(DEFAULT_MODULES);
+
+  useEffect(() => {
+    if (!live) { setPerms(DEFAULT_PERMS); setModules(DEFAULT_MODULES); return; }
+    let alive = true;
+    const load = async () => {
+      const [p, m] = await Promise.all([
+        supabase!.from('role_permissions').select('role, section, allowed'),
+        supabase!.from('app_modules').select('key, enabled')
+      ]);
+      if (!alive) return;
+      if (!p.error) {
+        const next: Perms = { segreteria: { ...DEFAULT_PERMS.segreteria }, maestra: { ...DEFAULT_PERMS.maestra } };
+        for (const r of p.data) next[r.role === 'admin' ? 'segreteria' : 'maestra'][r.section] = r.allowed;
+        setPerms(next);
+      }
+      if (!m.error) setModules({ ...DEFAULT_MODULES, ...Object.fromEntries(m.data.map((r) => [r.key, r.enabled])) });
+    };
+    void load();
+    const off = subscribeTables('perms', ['role_permissions', 'app_modules'], () => void load());
+    return () => { alive = false; off(); };
+  }, [live, cloud.userId]);
+
+  const value = useMemo<PermsCtx>(() => {
+    const canRole = (role: Role, key: SectionKey): boolean => {
+      const s = SECTIONS_MAP.find((x) => x.key === key);
+      if (!s) return false;
+      if (s.locked === 'superuser') return superuser;
+      if (s.locked === 'admin') return role === 'segreteria';
+      if (s.module && modules[key] === false) return false;
+      return perms[role]?.[key] === true;
+    };
+    return {
+      live, perms, modules, superuser, canRole,
+      setPerm: async (role, key, allowed) => {
+        setPerms((p) => ({ ...p, [role]: { ...p[role], [key]: allowed } }));
+        if (!live) return null;
+        const { error } = await supabase!.from('role_permissions')
+          .update({ allowed, updated_at: new Date().toISOString() }).eq('role', DB_ROLE[role]).eq('section', key);
+        if (error) { setPerms((p) => ({ ...p, [role]: { ...p[role], [key]: !allowed } })); return 'Non sono riuscito a salvare il permesso: solo l’Amministratore può cambiarlo.'; }
+        return null;
+      },
+      setModule: async (key, enabled) => {
+        if (!superuser) return 'Solo il superuser può accendere o spegnere i moduli.';
+        setModules((m) => ({ ...m, [key]: enabled }));
+        const { error } = await supabase!.from('app_modules')
+          .update({ enabled, updated_at: new Date().toISOString(), updated_by: cloud.userId }).eq('key', key);
+        if (error) { setModules((m) => ({ ...m, [key]: !enabled })); return 'Non sono riuscito a salvare il modulo.'; }
+        return null;
+      }
+    };
+  }, [live, perms, modules, superuser, cloud.userId]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

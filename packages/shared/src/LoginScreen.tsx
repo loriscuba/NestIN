@@ -3,10 +3,10 @@ import { BrandMark } from './BrandMark';
 import { Login } from './CloudAccount';
 import { cloudConfigured, pingCloud, signOut, useCloud } from './cloud';
 
-const DEMO_KEY = 'nestin.demoMode';
 /** Modalità demo (dati di esempio in memoria) scelta perché Supabase non risponde: vale solo per questa scheda. */
-export const isDemoMode = (): boolean => { try { return sessionStorage.getItem(DEMO_KEY) === '1'; } catch { return false; } };
-const setDemoMode = (on: boolean) => { try { on ? sessionStorage.setItem(DEMO_KEY, '1') : sessionStorage.removeItem(DEMO_KEY); } catch { /* ignore */ } };
+let demoMode = false;
+export const isDemoMode = (): boolean => demoMode;
+const setDemoMode = (on: boolean) => { demoMode = on; };
 
 /**
  * Schermata di accesso mostrata all'apertura di NestIN, prima di qualsiasi pagina.

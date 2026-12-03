@@ -41,16 +41,18 @@ const pairs = (e: Record<number, number[]>, kidIds: Set<number>) =>
 /**
  * Per il gestore collegato: carica bambini, intestatari, listino corsi e iscrizioni da Supabase,
  * poi salva lì ogni modifica a corsi e iscrizioni (anche da altri dispositivi, in tempo reale).
- * Presenze, diario & co. restano per ora solo in memoria, come prima.
+ * Presenze, diario & co. sono in opsSync.ts.
  */
 export function useCloudCatalog(
   courses: Course[], enrollments: Record<number, number[]>,
-  apply: (c: Partial<CloudCatalog>) => void, onError: (msg: string | null) => void
+  apply: (c: Partial<CloudCatalog>) => void, onError: (msg: string | null) => void,
+  /** Il ruolo ha Corsi o Fatturazione: carica anche intestatari, listino e iscrizioni */
+  full: boolean
 ) {
   const cloud = useCloud();
   /** Amministratore: anagrafica, intestatari, listino e iscrizioni. Insegnante: solo i bambini. */
-  const staff = cloud.role === 'staff' && cloud.staffRole === 'admin' && !!supabase;
-  const teacher = cloud.role === 'staff' && cloud.staffRole === 'teacher' && !!supabase;
+  const staff = cloud.role === 'staff' && full && !!supabase;
+  const teacher = cloud.role === 'staff' && !full && !!supabase;
   /** Ultimo stato noto di Supabase: serve a capire cosa è cambiato in locale. */
   const snap = useRef<{ courses: Course[]; enrollments: Record<number, number[]>; kidIds: Set<number> } | null>(null);
 

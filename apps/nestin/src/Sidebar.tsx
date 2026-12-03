@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { useEffect, useState, type ReactNode } from 'react';
+import { usePref } from '@nestin/shared';
 import type { Section } from './permissions';
 
 /** Icone a tratto (24×24) per ogni sezione del menu. */
@@ -18,6 +19,8 @@ const ICONS: Record<string, string> = {
   '/economico': 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   '/classi': 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   '/impostazioni': 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .3-1.5-1.5L17 5l-3-1-1 2h-2L10 4 7 5l.5 1.8L6 8.3 4 8l-1 3 2 1v0l-2 1 1 3 2-.3 1.5 1.5L7 19l3 1 1-2h2l1 2 3-1-.5-1.8 1.5-1.5 2 .3 1-3z',
+  '/permessi': 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
+  '/moduli': 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6',
   '/utenti': 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 21c0-3-2-5-5-5.5'
 };
 
@@ -29,19 +32,14 @@ export function NavIcon({ d }: { d: string }) {
   );
 }
 
-const KEY = 'nestin.menu';
 const MOBILE = '(max-width: 900px)';
-
-function readOpen(): boolean {
-  try { return localStorage.getItem(KEY) !== 'chiuso'; } catch { return true; }
-}
 
 /**
  * Stato del menu laterale. Su computer il menu si allarga o si riduce alle sole icone
- * e la scelta resta salvata; su telefono è un pannello che scorre sopra la pagina.
+ * e la scelta resta salvata sul tuo account (Supabase, non nel browser); su telefono è un pannello che scorre sopra la pagina.
  */
 export function useSidebar() {
-  const [open, setOpen] = useState(readOpen);
+  const [open, setOpen] = usePref<boolean>('menuAperto', true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(MOBILE).matches);
 
@@ -53,10 +51,6 @@ export function useSidebar() {
   }, []);
 
   useEffect(() => {
-    try { localStorage.setItem(KEY, open ? 'aperto' : 'chiuso'); } catch { /* memoria del browser non disponibile */ }
-  }, [open]);
-
-  useEffect(() => {
     if (!mobileOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMobileOpen(false); };
     window.addEventListener('keydown', onKey);
@@ -64,7 +58,7 @@ export function useSidebar() {
   }, [mobileOpen]);
 
   const expanded = isMobile ? mobileOpen : open;
-  const toggle = () => (isMobile ? setMobileOpen((v) => !v) : setOpen((v) => !v));
+  const toggle = () => (isMobile ? setMobileOpen((v) => !v) : setOpen(!open));
   return { expanded, isMobile, mobileOpen, toggle, closeMobile: () => setMobileOpen(false) };
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { STAFF_ROLE_LABEL, cloudConfigured, staffAdmin, useCloud, type StaffRole, type StaffUser } from '@nestin/shared';
-import { ROLE_LABEL, SECTIONS_MAP } from '../permissions';
+import { Link } from 'react-router-dom';
 
 /** Gestione utenti del personale: solo per l'Amministratore collegato. */
 export function Utenti() {
@@ -18,7 +18,10 @@ export function Utenti() {
           </div>
         </div>
       )}
-      <PermissionMap />
+      <div className="card">
+        <h2>Chi vede cosa</h2>
+        <div className="muted">Le sezioni visibili a ciascun ruolo si scelgono nella pagina <Link to="/permessi">Permessi</Link>. Le famiglie accedono separatamente da NestApp e vedono solo i propri figli.</div>
+      </div>
     </div>
   );
 }
@@ -71,11 +74,14 @@ function UserAdmin({ myId }: { myId: string }) {
               <tbody>
                 {users.map((u) => {
                   const me = u.user_id === myId;
+                  /** Il superuser lo modifica solo lui stesso (e ruolo/stato mai): lo impone anche il server. */
+                  const su = !!u.is_superuser;
+                  const locked = su && !me;
                   return (
                     <tr key={u.user_id} style={{ borderTop: '1px solid var(--line)', opacity: u.active ? 1 : 0.6 }}>
-                      <td style={{ padding: '10px 8px 10px 0' }}><strong>{u.name || '—'}</strong>{me && <span className="muted"> (tu)</span>}</td>
+                      <td style={{ padding: '10px 8px 10px 0' }}><strong>{u.name || '—'}</strong>{me && <span className="muted"> (tu)</span>}{su && <span className="badge navy-soft" style={{ marginLeft: 6 }}>Superuser</span>}</td>
                       <td style={{ padding: '10px 8px' }}>
-                        <button className="btn ghost" disabled={!!busy} title="Cambia nome utente"
+                        <button className="btn ghost" disabled={!!busy || locked} title="Cambia nome utente"
                           onClick={() => {
                             const v = window.prompt(`Nome utente di ${u.name} (vuoto per toglierlo)`, u.username ?? '');
                             if (v !== null) void run(`user-${u.user_id}`, { action: 'update', userId: u.user_id, username: v });
@@ -85,7 +91,7 @@ function UserAdmin({ myId }: { myId: string }) {
                       </td>
                       <td style={{ padding: '10px 8px', wordBreak: 'break-all' }}>{u.email}</td>
                       <td style={{ padding: '10px 8px' }}>
-                        <select className="input" style={{ minHeight: 40, width: 'auto' }} value={u.role} disabled={!!busy || !u.active}
+                        <select className="input" style={{ minHeight: 40, width: 'auto' }} value={u.role} disabled={!!busy || !u.active || su}
                           aria-label={`Ruolo di ${u.name}`}
                           onChange={(e) => void run(`role-${u.user_id}`, { action: 'update', userId: u.user_id, role: e.target.value as StaffRole })}>
                           <option value="admin">{STAFF_ROLE_LABEL.admin}</option>
@@ -95,11 +101,11 @@ function UserAdmin({ myId }: { myId: string }) {
                       <td style={{ padding: '10px 8px' }}><span className={`badge ${u.active ? 'ok' : 'bad'}`}>{u.active ? 'Attivo' : 'Disattivato'}</span></td>
                       <td style={{ padding: '10px 0 10px 8px' }}>
                         <div className="row wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                          <button className="btn ghost" disabled={!!busy || !u.active}
+                          <button className="btn ghost" disabled={!!busy || !u.active || locked}
                             onClick={() => void run(`pw-${u.user_id}`, { action: 'resetPassword', userId: u.user_id }, `${u.name} (${u.email})`)}>
                             Nuova password
                           </button>
-                          {!me && (
+                          {!me && !su && (
                             <button className={`btn ${u.active ? 'warn' : 'ok'}`} disabled={!!busy}
                               onClick={() => void run(`act-${u.user_id}`, { action: 'setActive', userId: u.user_id, active: !u.active })}>
                               {u.active ? 'Disattiva' : 'Riattiva'}
@@ -141,31 +147,5 @@ function UserAdmin({ myId }: { myId: string }) {
         <div className="muted small">Viene generata una password provvisoria da comunicare alla persona. Si accede con l’email o con il nome utente.</div>
       </form>
     </>
-  );
-}
-
-function PermissionMap() {
-  return (
-    <div className="card">
-      <h2>Chi vede cosa</h2>
-      <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ textAlign: 'left' }}><th>Sezione</th><th>{ROLE_LABEL.segreteria}</th><th>{ROLE_LABEL.maestra}</th><th>Perché</th></tr>
-          </thead>
-          <tbody>
-            {SECTIONS_MAP.map((s) => (
-              <tr key={s.path} style={{ borderTop: '1px solid var(--line)' }}>
-                <td style={{ padding: '8px 8px 8px 0' }}><strong>{s.label}</strong></td>
-                <td style={{ padding: 8 }}>{s.roles.includes('segreteria') ? '✓' : '—'}</td>
-                <td style={{ padding: 8 }}>{s.roles.includes('maestra') ? '✓' : '—'}</td>
-                <td className="muted" style={{ padding: 8 }}>{s.why}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="muted small">Le famiglie accedono separatamente da NestApp e vedono solo i propri figli e le proprie fatture.</div>
-    </div>
   );
 }
