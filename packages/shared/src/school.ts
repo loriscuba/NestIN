@@ -8,8 +8,21 @@ import type { SchoolBilling } from './types';
  */
 const KEY = 'nestin.school.v1';
 
+/** Valori ancora di esempio: il gestionale li accetterebbe, ma in fattura sarebbero sbagliati. */
+export const PLACEHOLDER_ADDRESS = 'Indirizzo da completare';
+export const PLACEHOLDER_IBAN = 'IT60X0542811101000000123456';
+
 export const loadSchool = (): SchoolBilling => {
-  try { const raw = localStorage.getItem(KEY); if (raw) return { ...SCHOOL_BILLING_DEFAULT, ...JSON.parse(raw) }; } catch { /* ignore */ }
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const s: SchoolBilling = { ...SCHOOL_BILLING_DEFAULT, ...JSON.parse(raw) };
+      // Valori segnaposto di una versione precedente: si prendono quelli veri.
+      if (s.address === PLACEHOLDER_ADDRESS) s.address = SCHOOL_BILLING_DEFAULT.address;
+      if (s.iban === PLACEHOLDER_IBAN) s.iban = SCHOOL_BILLING_DEFAULT.iban;
+      return s;
+    }
+  } catch { /* ignore */ }
   return SCHOOL_BILLING_DEFAULT;
 };
 
@@ -27,9 +40,6 @@ export function useSchoolBilling() {
   return { school, setSchool };
 }
 
-/** Valori ancora di esempio: il gestionale li accetterebbe, ma in fattura sarebbero sbagliati. */
-export const PLACEHOLDER_ADDRESS = 'Indirizzo da completare';
-export const PLACEHOLDER_IBAN = 'IT60X0542811101000000123456';
 
 /** Partita IVA italiana: 11 cifre con cifra di controllo. */
 export function validPiva(p: string): boolean {
@@ -53,5 +63,6 @@ export function schoolIssues(s: SchoolBilling): string[] {
   if (!/^\d{5}$/.test(s.cap)) out.push('Il CAP deve avere 5 cifre.');
   if (!/^[A-Z]{2}$/i.test(s.prov)) out.push('La provincia va scritta con la sigla di 2 lettere (es. SV).');
   if (s.iban.replace(/\s/g, '') === PLACEHOLDER_IBAN) out.push("L'IBAN è ancora quello di esempio.");
+  if (!/^\/?[A-Za-z0-9]*$/.test(s.numSuffix ?? '')) out.push('Il sezionale dopo il numero può contenere solo lettere, cifre e una barra (es. /00).');
   return out;
 }

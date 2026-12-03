@@ -171,8 +171,8 @@ export function Fatturazione() {
         </div>
         {showSchool && <SchoolForm value={school} onChange={setSchool} locked={!!issued} />}
         <div className="muted small">
-          Rette e corsi sono fatturati esenti IVA (art. 10 n. 20 DPR 633/72). Sopra {eur2(BOLLO_THRESHOLD)} si applica il bollo virtuale da 2 €.
-          I dati delle famiglie (nomi e codici fiscali) sono ancora di esempio: con quelli finti lo SdI scarterebbe le fatture. Regime IVA e natura N4 vanno confermati con il commercialista.
+          Rette e corsi sono fatturati esenti IVA (art. 10 DPR 633/72), come nelle fatture già emesse dal gestionale. Sopra {eur2(BOLLO_THRESHOLD)} si applica il bollo virtuale da 2 €.
+          I dati delle famiglie (nomi e codici fiscali) sono ancora di esempio: con quelli finti lo SdI scarterebbe le fatture. 
         </div>
       </div>
     </section>
@@ -183,7 +183,7 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
   const field = (key: keyof SchoolBilling, label: string) => (
     <label key={key}>
       <span className="label">{label}</span>
-      <input className="input" value={String(value[key])} onChange={(e) => onChange({ ...value, [key]: key === 'dueDay' ? Math.min(28, Math.max(1, Number(e.target.value) || 1)) : e.target.value })} />
+      <input className="input" value={String(value[key])} onChange={(e) => onChange({ ...value, [key]: key === 'dueDay' ? Math.min(28, Math.max(1, Number(e.target.value) || 1)) : key === 'firstNumber' ? Math.max(1, Math.floor(Number(e.target.value)) || 1) : e.target.value })} />
     </label>
   );
   return (
@@ -198,6 +198,12 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
       {field('city', 'Comune')}
       {field('prov', 'Provincia')}
       {field('dueDay', 'Giorno di scadenza')}
+      {field('firstNumber', 'Primo numero fattura da usare')}
+      {field('numSuffix', 'Sezionale dopo il numero (es. /00)')}
+      <div className="muted small" style={{ gridColumn: '1 / -1' }}>
+        Esempio: {value.firstNumber}{value.numSuffix}. Se nello stesso sezionale del gestionale emetti anche altre fatture, metti qui il numero successivo all'ultima emessa
+        (es. dopo la 1225/00 scrivi 1226), oppure usa un sezionale dedicato alle rette. NestIN continua sempre dall'ultimo numero che ha già usato.
+      </div>
       <label className="flagchk" style={{ alignSelf: 'end' }}>
         <input type="checkbox" checked={value.bolloToFamily} onChange={(e) => onChange({ ...value, bolloToFamily: e.target.checked })} />
         Bollo a carico della famiglia

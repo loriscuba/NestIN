@@ -5,7 +5,12 @@ import type { Course, Kid, Payer, SchoolBilling, SectionId } from './types';
 /** Soglia oltre la quale una fattura esente IVA paga 2 € di imposta di bollo. */
 export const BOLLO_THRESHOLD = 77.47;
 export const BOLLO_AMOUNT = 2;
-export const ESENZIONE_RIF = 'Esente IVA art. 10 n. 20 DPR 633/72';
+/** Stesse diciture delle fatture già emesse da P.E. Savona SRL con il suo gestionale. */
+export const ESENZIONE_RIF = '"operazione esente" ex art. 10 DPR 633/72';
+export const BOLLO_RIF = '"operazione non imponibile" ex art. 15 DPR 633/72';
+
+/** Numero fattura nel formato del gestionale: progressivo annuo + sezionale, es. 1226/00. */
+export const invoiceNumber = (seq: number, school: SchoolBilling): string => `${seq}${school.numSuffix ?? ''}`;
 
 export interface InvoiceLine {
   desc: string;
@@ -63,7 +68,7 @@ export function buildLines(kid: Kid, courseIds: number[], courses: Course[], sch
   }
   const esente = round2(lines.reduce((a, l) => a + l.amount, 0));
   const bollo = esente > BOLLO_THRESHOLD ? BOLLO_AMOUNT : 0;
-  if (bollo && school.bolloToFamily) lines.push({ desc: 'Recupero imposta di bollo (art. 15 DPR 633/72)', amount: bollo, natura: 'N1', kind: 'bollo' });
+  if (bollo && school.bolloToFamily) lines.push({ desc: 'Imposta di bollo', amount: bollo, natura: 'N1', kind: 'bollo' });
   const total = round2(lines.reduce((a, l) => a + l.amount, 0));
   return { lines, esente, bollo, total };
 }
@@ -80,7 +85,7 @@ export function buildInvoices(
     const seq = firstSeq + i;
     const { lines, esente, bollo, total } = buildLines(kid, enrollments[kid.id] ?? [], courses, school, m.label);
     return {
-      seq, number: `${m.year}/${String(seq).padStart(3, '0')}`, date, due, monthKey, monthLabel: m.label,
+      seq, number: invoiceNumber(seq, school), date, due, monthKey, monthLabel: m.label,
       kidId: kid.id, kidName: kid.name, sec: kid.sec, payer: payers[kid.id], lines, esente, bollo, total
     };
   });

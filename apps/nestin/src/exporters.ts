@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { SECTIONS, type SchoolBilling } from '@nestin/shared';
-import { ESENZIONE_RIF, cap, itDate, type Invoice } from '@nestin/shared';
+import { BOLLO_RIF, ESENZIONE_RIF, cap, itDate, type Invoice } from '@nestin/shared';
 import { download, fileBase, invoicesPdf } from '@nestin/shared/invoicePdf';
 
 export { download, fileBase, invoicesPdf };
@@ -35,7 +35,7 @@ export function invoicesCsv(invoices: Invoice[], s: SchoolBilling): Blob {
       inv.number, itDate(inv.date), itDate(inv.due), cap(inv.monthLabel), 'TD01', s.piva,
       inv.payer.cf, inv.payer.name, inv.payer.address, inv.payer.cap, inv.payer.city, inv.payer.prov, inv.payer.email,
       inv.kidName, SECTIONS[inv.sec].name, String(i + 1), l.kind, l.desc, l.hours !== undefined ? String(l.hours).replace('.', ',') : '', '1',
-      l.amount, l.amount, 0, l.natura, l.natura === 'N4' ? ESENZIONE_RIF : 'Escluso art. 15 DPR 633/72', inv.bollo, inv.total, s.iban
+      l.amount, l.amount, 0, l.natura, l.natura === 'N4' ? ESENZIONE_RIF : BOLLO_RIF, inv.bollo, inv.total, s.iban
     ].map(csvCell).join(';'))
   );
   return new Blob(['﻿' + [head.join(';'), ...rows].join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
@@ -50,7 +50,7 @@ const x = (v: string): string => latin1(v).replace(/&/g, '&amp;').replace(/</g, 
 const d2 = (n: number): string => n.toFixed(2);
 
 /** Progressivo d'invio di 5 caratteri alfanumerici per il nome file SdI. */
-const progressivo = (inv: Invoice): string => (Number(inv.date.slice(2, 4)) * 1000 + inv.seq).toString(36).toUpperCase().padStart(5, '0').slice(-5);
+const progressivo = (inv: Invoice): string => (Number(inv.date.slice(2, 4)) * 100000 + inv.seq).toString(36).toUpperCase().padStart(5, '0').slice(-5);
 export const xmlFileName = (inv: Invoice, s: SchoolBilling): string => `IT${s.piva}_${progressivo(inv)}.xml`;
 
 /** Fattura elettronica ordinaria FPR12 (versione 1.2) verso un privato senza P. IVA. */
@@ -74,7 +74,7 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
         <Natura>${n}</Natura>
         <ImponibileImporto>${d2(sum(n))}</ImponibileImporto>
         <Imposta>0.00</Imposta>
-        <RiferimentoNormativo>${x(n === 'N4' ? ESENZIONE_RIF : 'Escluso art. 15 DPR 633/72')}</RiferimentoNormativo>
+        <RiferimentoNormativo>${x(n === 'N4' ? ESENZIONE_RIF : BOLLO_RIF)}</RiferimentoNormativo>
       </DatiRiepilogo>`).join('');
 
   return `<?xml version="1.0" encoding="UTF-8"?>

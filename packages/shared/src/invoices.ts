@@ -9,9 +9,9 @@ import { buildInvoices, type Invoice } from './billing';
  * browser e sullo stesso indirizzo (es. GitHub Pages), leggono le stesse fatture e si
  * aggiornano subito quando l'altra scheda le cambia (evento `storage`).
  */
-const KEY = 'nestin.invoices.v1';
+const KEY = 'nestin.invoices.v2';
 
-/** Mese precedente già fatturato all'avvio della demo (settembre, numeri 2026/001…). */
+/** Mese precedente già fatturato all'avvio della demo (settembre, numeri 1/00…). */
 export const INITIAL_ISSUED: Record<string, Invoice[]> = {
   '2026-09': buildInvoices('2026-09', INITIAL_KIDS, INITIAL_ENROLLMENTS, INITIAL_COURSES, INITIAL_PAYERS, SCHOOL_BILLING_DEFAULT, 1)
 };
