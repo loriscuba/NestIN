@@ -19,8 +19,6 @@ export function serviceName(desc: string): string {
   return t || desc.trim();
 }
 
-const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s'-])([a-zà-ù])/g, (_, a, b) => a + b.toUpperCase());
-
 export function parseFatturaXml(text: string): ImportedInvoice {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('Il file non è un XML leggibile.');
@@ -32,11 +30,11 @@ export function parseFatturaXml(text: string): ImportedInvoice {
   const name = den || `${txt(ces, 'Nome')} ${txt(ces, 'Cognome')}`.trim();
   const sede = one(ces, 'Sede');
   const payer: Payer = {
-    name: titleCase(name),
-    cf: txt(ces, 'CodiceFiscale') || txt(one(ces, 'IdFiscaleIVA'), 'IdCodice'),
-    address: titleCase(txt(sede, 'Indirizzo')),
+    name: name.toUpperCase(),
+    cf: (txt(ces, 'CodiceFiscale') || txt(one(ces, 'IdFiscaleIVA'), 'IdCodice')).toUpperCase(),
+    address: txt(sede, 'Indirizzo').toUpperCase(),
     cap: txt(sede, 'CAP'),
-    city: titleCase(txt(sede, 'Comune')),
+    city: txt(sede, 'Comune').toUpperCase(),
     prov: txt(sede, 'Provincia').toUpperCase(),
     email: '',
     denominazione: !!den

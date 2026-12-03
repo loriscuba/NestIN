@@ -48,6 +48,8 @@ const latin1 = (v: string): string =>
   v.replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\u2026/g, '...').replace(/\u20AC/g, 'EUR').replace(/[^\u0000-\u00FF]/g, '');
 const x = (v: string): string => latin1(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const d2 = (n: number): string => n.toFixed(2);
+/** Anagrafiche in MAIUSCOLO, come le scrive il gestionale (il portale le mostra così come arrivano). */
+const X = (v: string): string => x(v.toLocaleUpperCase('it-IT'));
 
 /** Progressivo d'invio di 5 caratteri alfanumerici per il nome file SdI. */
 const progressivo = (inv: Invoice): string => (Number(inv.date.slice(2, 4)) * 100000 + inv.seq).toString(36).toUpperCase().padStart(5, '0').slice(-5);
@@ -56,6 +58,10 @@ export const xmlFileName = (inv: Invoice, s: SchoolBilling): string => `IT${s.pi
 /**
  * Stessa struttura degli XML esportati dal gestionale di P.E. Savona (namespace di default sulla radice,
  * xmlns="" su Header e Body): il Portale Azienda non legge la variante con prefisso p:.
+ */
+/**
+ * Nel campo Numero va solo il progressivo (es. 1226): il Portale Azienda aggiunge da sé il sezionale
+ * scelto all'import (/00), altrimenti il numero diventa 1226/00/00.
  */
 /** Fattura elettronica ordinaria FPR12 (versione 1.2) verso un privato senza P. IVA. */
 export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
@@ -101,15 +107,15 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
         </IdFiscaleIVA>
         <CodiceFiscale>${x(s.cf)}</CodiceFiscale>
         <Anagrafica>
-          <Denominazione>${x(s.ragioneSociale)}</Denominazione>
+          <Denominazione>${X(s.ragioneSociale)}</Denominazione>
         </Anagrafica>
         <RegimeFiscale>RF01</RegimeFiscale>
       </DatiAnagrafici>
       <Sede>
         <Indirizzo>${x(s.address)}</Indirizzo>
         <CAP>${x(s.cap)}</CAP>
-        <Comune>${x(s.city)}</Comune>
-        <Provincia>${x(s.prov)}</Provincia>
+        <Comune>${X(s.city)}</Comune>
+        <Provincia>${X(s.prov)}</Provincia>
         <Nazione>IT</Nazione>
       </Sede>
     </CedentePrestatore>
@@ -117,16 +123,16 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
       <DatiAnagrafici>
         <CodiceFiscale>${x(inv.payer.cf)}</CodiceFiscale>
         <Anagrafica>${inv.payer.denominazione ? `
-          <Denominazione>${x(inv.payer.name)}</Denominazione>` : `
-          <Nome>${x(nome)}</Nome>
-          <Cognome>${x(cognome)}</Cognome>`}
+          <Denominazione>${X(inv.payer.name)}</Denominazione>` : `
+          <Nome>${X(nome)}</Nome>
+          <Cognome>${X(cognome)}</Cognome>`}
         </Anagrafica>
       </DatiAnagrafici>
       <Sede>
-        <Indirizzo>${x(inv.payer.address)}</Indirizzo>
+        <Indirizzo>${X(inv.payer.address)}</Indirizzo>
         <CAP>${x(inv.payer.cap)}</CAP>
-        <Comune>${x(inv.payer.city)}</Comune>
-        <Provincia>${x(inv.payer.prov)}</Provincia>
+        <Comune>${X(inv.payer.city)}</Comune>
+        <Provincia>${X(inv.payer.prov)}</Provincia>
         <Nazione>IT</Nazione>
       </Sede>
     </CessionarioCommittente>
@@ -137,7 +143,7 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
         <TipoDocumento>TD01</TipoDocumento>
         <Divisa>EUR</Divisa>
         <Data>${inv.date}</Data>
-        <Numero>${x(inv.number)}</Numero>${inv.bollo ? `
+        <Numero>${inv.seq}</Numero>${inv.bollo ? `
         <DatiBollo>
           <BolloVirtuale>SI</BolloVirtuale>
           <ImportoBollo>${d2(inv.bollo)}</ImportoBollo>
