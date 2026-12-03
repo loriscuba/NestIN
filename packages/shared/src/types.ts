@@ -83,4 +83,8 @@ export interface SchoolBilling {
   dueDay: number;
   /** Addebitare alla famiglia i 2 € di bollo sulle fatture esenti sopra 77,47 € */
   bolloToFamily: boolean;
+  /** Primo numero di fattura da usare nell'anno (per continuare la numerazione del gestionale) */
+  firstNumber: number;
+  /** Sezionale scritto dopo il numero, es. "/00" → 1226/00 */
+  numSuffix: string;
 }

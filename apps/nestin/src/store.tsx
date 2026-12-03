@@ -141,7 +141,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       invoices,
       generateInvoices: (monthKey) => {
         if (invoices[monthKey]?.length) return;
-        const batch = buildInvoices(monthKey, kids, enrollments, courses, payers, school, lastSeq(monthOf(monthKey).year) + 1);
+        const batch = buildInvoices(monthKey, kids, enrollments, courses, payers, school, Math.max(lastSeq(monthOf(monthKey).year) + 1, school.firstNumber || 1));
         setInvoices((inv) => (inv[monthKey]?.length ? inv : { ...inv, [monthKey]: batch }));
       },
       cancelInvoices: (monthKey) => {

@@ -132,17 +132,19 @@ export const INITIAL_PAYERS: Record<number, Payer> = Object.fromEntries(
 
 /**
  * Dati di chi emette le fatture: P.E. Savona SRL, la società che gestisce l'asilo
- * (P. IVA dal Portale Azienda). Indirizzo e IBAN vanno completati nella pagina Fatturazione.
+ * (dati presi da una sua fattura reale, n. 1225/00 del 30/11/2026).
  */
 export const SCHOOL_BILLING_DEFAULT: SchoolBilling = {
   ragioneSociale: 'P.E. Savona SRL',
   piva: '01825430091',
   cf: '01825430091',
-  address: 'Indirizzo da completare',
+  address: 'Via Bellotto 16b/5',
   cap: '17047',
   city: 'Quiliano',
   prov: 'SV',
-  iban: 'IT60X0542811101000000123456',
+  iban: 'IT85O0307502200CC8500877699',
   dueDay: 10,
-  bolloToFamily: true
+  bolloToFamily: true,
+  firstNumber: 1,
+  numSuffix: '/00'
 };
