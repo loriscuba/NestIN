@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { SECTIONS, eur2, lastName, type SchoolBilling } from '@nestin/shared';
+import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 import { BOLLO_THRESHOLD, DEFAULT_MONTH, SCHOOL_MONTHS, buildLines, cap, itDate, monthOf, type Invoice } from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
@@ -15,6 +15,11 @@ export function Fatturazione() {
   const month = monthOf(monthKey);
   const issued = invoices[monthKey];
   const slug = monthKey;
+  const issues = schoolIssues(school);
+  const openSchool = () => {
+    setShowSchool(true);
+    setTimeout(() => document.getElementById('dati-fattura')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
 
   /** Anteprima se il mese non è ancora fatturato, altrimenti le fatture emesse. */
   const rows = useMemo(() => {
@@ -72,6 +77,34 @@ export function Fatturazione() {
       {issued && (
         <div className="card">
           <h2>Scarica le fatture di {month.label}</h2>
+          <div className="xml-import">
+            <div className="stack" style={{ gap: 6 }}>
+              <b style={{ fontSize: 18 }}>Fatture elettroniche per il gestionale (Portale Azienda)</b>
+              <span className="small">
+                {issued.length} file XML FatturaPA, uno per fattura, tipo documento <b>TD01</b>, nome file nel formato richiesto
+                ({issued.length ? <code>IT{school.piva}_…xml</code> : null}). Si caricano in “Importazione documenti di vendita emessi”.
+              </span>
+            </div>
+            {issues.length > 0 && (
+              <div className="xml-warn small">
+                <b>Prima dell'import completa i dati di chi emette le fatture:</b>
+                <ul>{issues.map((i) => <li key={i}>{i}</li>)}</ul>
+                <button className="btn outline" style={{ fontSize: 14, padding: '0 14px' }} onClick={openSchool}>Completa i dati</button>
+              </div>
+            )}
+            <div className="row wrap" style={{ gap: 10 }}>
+              <button className="btn primary" disabled={!!busy} onClick={() => run('xml', async () => { const e = await ex(); e.download(await e.invoicesXmlZip(issued, school), `Fatture_${slug}_XML.zip`); })}>
+                {busy === 'xml' ? 'Preparo…' : 'Scarica XML per importazione'}
+              </button>
+              <span className="muted small">Un file ZIP. Per scaricare una sola fattura usa il pulsante XML nella sua riga qui sotto.</span>
+            </div>
+            <ol className="small xml-steps">
+              <li>Apri lo ZIP scaricato ed estrai i file (tasto destro → Estrai tutto).</li>
+              <li>Nel Portale Azienda vai su <b>Importazione documenti di vendita emessi</b> e scegli Anno {month.year}, Attività IVA e Sezionale delle rette.</li>
+              <li>Seleziona tutti i file .xml (Ctrl+A) e trascinali nel riquadro “Trascina qui i file da importare”.</li>
+              <li>Controlla che ogni riga sia in stato importato; da lì il portale le invia allo SdI e le conserva.</li>
+            </ol>
+          </div>
           <div className="export-grid">
             <div className="export">
               <b>PDF unico</b>
@@ -87,11 +120,6 @@ export function Fatturazione() {
               <b>CSV per gestionale</b>
               <span className="muted small">Una riga per voce di fattura, separatore ";". Si importa in SAP, TeamSystem, Zucchetti o Excel.</span>
               <button className="btn outline" disabled={!!busy} onClick={() => run('csv', async () => { const e = await ex(); e.download(e.invoicesCsv(issued, school), `Fatture_${slug}.csv`); })}>Scarica CSV</button>
-            </div>
-            <div className="export">
-              <b>XML FatturaPA</b>
-              <span className="muted small">Fatture elettroniche nel formato dell'Agenzia delle Entrate, da caricare sul gestionale o inviare allo SdI.</span>
-              <button className="btn outline" disabled={!!busy} onClick={() => run('xml', async () => { const e = await ex(); e.download(await e.invoicesXmlZip(issued, school), `Fatture_${slug}_XML.zip`); })}>{busy === 'xml' ? 'Preparo…' : 'Scarica XML'}</button>
             </div>
           </div>
           {canCancel(monthKey) && (
@@ -122,7 +150,10 @@ export function Fatturazione() {
               <b>{eur2(r.total)}</b>
               <span style={{ justifySelf: 'end' }}>
                 {r.inv && (
-                  <button className="btn outline" style={{ padding: '0 14px', fontSize: 14 }} onClick={async () => { const e = await ex(); e.download(e.invoicesPdf([r.inv!], school), `${e.fileBase(r.inv!)}.pdf`); }}>PDF</button>
+                  <span className="row" style={{ gap: 6 }}>
+                    <button className="btn outline" style={{ padding: '0 14px', fontSize: 14 }} onClick={async () => { const e = await ex(); e.download(e.invoicesPdf([r.inv!], school), `${e.fileBase(r.inv!)}.pdf`); }}>PDF</button>
+                    <button className="btn outline" style={{ padding: '0 14px', fontSize: 14 }} title="File XML FatturaPA per il gestionale" onClick={async () => { const e = await ex(); e.download(new Blob([e.fatturaPaXml(r.inv!, school)], { type: 'application/xml' }), e.xmlFileName(r.inv!, school)); }}>XML</button>
+                  </span>
                 )}
               </span>
             </div>
@@ -130,18 +161,18 @@ export function Fatturazione() {
         })}
       </div>
 
-      <div className="card">
+      <div className="card" id="dati-fattura">
         <div className="row between wrap">
           <div>
-            <h2>Dati dell'asilo in fattura</h2>
-            <div className="muted small">{school.ragioneSociale} · P. IVA {school.piva} · IBAN {school.iban}</div>
+            <h2>Chi emette le fatture</h2>
+            <div className="muted small">{school.ragioneSociale} · P. IVA {school.piva} · {school.address}, {school.cap} {school.city} ({school.prov}){issues.length ? ' · da completare' : ''}</div>
           </div>
           <button className="btn outline" onClick={() => setShowSchool((v) => !v)}>{showSchool ? 'Chiudi' : 'Modifica'}</button>
         </div>
         {showSchool && <SchoolForm value={school} onChange={setSchool} locked={!!issued} />}
         <div className="muted small">
           Rette e corsi sono fatturati esenti IVA (art. 10 n. 20 DPR 633/72). Sopra {eur2(BOLLO_THRESHOLD)} si applica il bollo virtuale da 2 €.
-          I dati fiscali e i codici fiscali delle famiglie sono di esempio: vanno verificati con il commercialista prima dell'uso reale.
+          I dati delle famiglie (nomi e codici fiscali) sono ancora di esempio: con quelli finti lo SdI scarterebbe le fatture. Regime IVA e natura N4 vanno confermati con il commercialista.
         </div>
       </div>
     </section>
@@ -162,7 +193,7 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
       {field('piva', 'Partita IVA')}
       {field('cf', 'Codice fiscale')}
       {field('iban', 'IBAN')}
-      {field('address', 'Indirizzo')}
+      {field('address', 'Indirizzo sede legale')}
       {field('cap', 'CAP')}
       {field('city', 'Comune')}
       {field('prov', 'Provincia')}

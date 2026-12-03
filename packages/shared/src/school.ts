@@ -1,0 +1,57 @@
+import { useEffect, useState } from 'react';
+import { SCHOOL_BILLING_DEFAULT } from './data';
+import type { SchoolBilling } from './types';
+
+/**
+ * Dati di chi emette le fatture (cedente/prestatore). Salvati in localStorage così
+ * restano dopo il ricaricamento e NestApp usa gli stessi dati nei PDF delle famiglie.
+ */
+const KEY = 'nestin.school.v1';
+
+export const loadSchool = (): SchoolBilling => {
+  try { const raw = localStorage.getItem(KEY); if (raw) return { ...SCHOOL_BILLING_DEFAULT, ...JSON.parse(raw) }; } catch { /* ignore */ }
+  return SCHOOL_BILLING_DEFAULT;
+};
+
+export function useSchoolBilling() {
+  const [school, setState] = useState<SchoolBilling>(loadSchool);
+  useEffect(() => {
+    const on = (e: StorageEvent) => { if (e.key === KEY || e.key === null) setState(loadSchool()); };
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
+  }, []);
+  const setSchool = (s: SchoolBilling) => {
+    setState(s);
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ }
+  };
+  return { school, setSchool };
+}
+
+/** Valori ancora di esempio: il gestionale li accetterebbe, ma in fattura sarebbero sbagliati. */
+export const PLACEHOLDER_ADDRESS = 'Indirizzo da completare';
+export const PLACEHOLDER_IBAN = 'IT60X0542811101000000123456';
+
+/** Partita IVA italiana: 11 cifre con cifra di controllo. */
+export function validPiva(p: string): boolean {
+  if (!/^\d{11}$/.test(p)) return false;
+  let s = 0;
+  for (let i = 0; i < 10; i++) {
+    let d = Number(p[i]);
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+    s += d;
+  }
+  return (10 - (s % 10)) % 10 === Number(p[10]);
+}
+
+/** Controlli prima di scaricare gli XML per il Portale Azienda / SdI. */
+export function schoolIssues(s: SchoolBilling): string[] {
+  const out: string[] = [];
+  if (!validPiva(s.piva)) out.push('La partita IVA non è valida (servono 11 cifre corrette).');
+  if (!/^(\d{11}|[A-Z0-9]{16})$/i.test(s.cf)) out.push('Il codice fiscale deve avere 11 cifre (società) o 16 caratteri.');
+  if (!s.ragioneSociale.trim()) out.push('Manca la ragione sociale.');
+  if (!s.address.trim() || s.address === PLACEHOLDER_ADDRESS || /esempio/i.test(s.address)) out.push("Manca l'indirizzo della sede legale.");
+  if (!/^\d{5}$/.test(s.cap)) out.push('Il CAP deve avere 5 cifre.');
+  if (!/^[A-Z]{2}$/i.test(s.prov)) out.push('La provincia va scritta con la sigla di 2 lettere (es. SV).');
+  if (s.iban.replace(/\s/g, '') === PLACEHOLDER_IBAN) out.push("L'IBAN è ancora quello di esempio.");
+  return out;
+}

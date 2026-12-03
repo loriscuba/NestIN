@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_MONTH, SCHOOL_BILLING_DEFAULT, SECTIONS, cap, eur, eur2, itDate, monthOf, type Invoice } from '@nestin/shared';
+import { DEFAULT_MONTH, loadSchool, SECTIONS, cap, eur, eur2, itDate, monthOf, type Invoice } from '@nestin/shared';
 import { useStore } from '../store';
 
 /** jsPDF si carica solo quando il genitore scarica una fattura. */
 async function downloadPdf(inv: Invoice) {
   const p = await import('@nestin/shared/invoicePdf');
-  p.download(p.invoicesPdf([inv], SCHOOL_BILLING_DEFAULT), `${p.fileBase(inv)}.pdf`);
+  p.download(p.invoicesPdf([inv], loadSchool()), `${p.fileBase(inv)}.pdf`);
 }
 
 export function Rette() {

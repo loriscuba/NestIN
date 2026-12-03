@@ -130,12 +130,15 @@ export const INITIAL_PAYERS: Record<number, Payer> = Object.fromEntries(
   })
 );
 
-/** Dati fiscali di esempio dell'asilo (da sostituire con quelli veri). */
+/**
+ * Dati di chi emette le fatture: P.E. Savona SRL, la società che gestisce l'asilo
+ * (P. IVA dal Portale Azienda). Indirizzo e IBAN vanno completati nella pagina Fatturazione.
+ */
 export const SCHOOL_BILLING_DEFAULT: SchoolBilling = {
-  ragioneSociale: 'Asilo infantile G.B. Vadone',
-  piva: '01234567890',
-  cf: '01234567890',
-  address: 'Via Esempio 1',
+  ragioneSociale: 'P.E. Savona SRL',
+  piva: '01825430091',
+  cf: '01825430091',
+  address: 'Indirizzo da completare',
   cap: '17047',
   city: 'Quiliano',
   prov: 'SV',
