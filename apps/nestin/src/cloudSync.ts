@@ -48,9 +48,20 @@ export function useCloudCatalog(
   apply: (c: Partial<CloudCatalog>) => void, onError: (msg: string | null) => void
 ) {
   const cloud = useCloud();
-  const staff = cloud.role === 'staff' && !!supabase;
+  /** Amministratore: anagrafica, intestatari, listino e iscrizioni. Insegnante: solo i bambini. */
+  const staff = cloud.role === 'staff' && cloud.staffRole === 'admin' && !!supabase;
+  const teacher = cloud.role === 'staff' && cloud.staffRole === 'teacher' && !!supabase;
   /** Ultimo stato noto di Supabase: serve a capire cosa è cambiato in locale. */
   const snap = useRef<{ courses: Course[]; enrollments: Record<number, number[]>; kidIds: Set<number> } | null>(null);
+
+  useEffect(() => {
+    if (!teacher) return;
+    let alive = true;
+    fetchKids().then((k) => { if (alive) { apply({ kids: k.kids }); onError(null); } },
+      () => onError('Supabase non risponde: lavoro sui dati di questo browser.'));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacher, cloud.userId]);
 
   useEffect(() => {
     if (!staff) { snap.current = null; return; }

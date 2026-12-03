@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { SCHOOL_BILLING_DEFAULT } from './data';
 import type { SchoolBilling } from './types';
-import { isLive, subscribeTables, supabase, useCloud } from './cloud';
+import { isAdmin, isLive, subscribeTables, supabase, useCloud } from './cloud';
 
 /**
  * Dati di chi emette le fatture (cedente/prestatore). Salvati in localStorage così
@@ -46,16 +46,16 @@ export function useSchoolBilling() {
       if (!alive || !data) return;
       const s: SchoolBilling = { ...SCHOOL_BILLING_DEFAULT, ...(data.data as Partial<SchoolBilling>) };
       setState(s);
-      if (cloud.role === 'staff') writeLocal(s);
+      if (isAdmin(cloud)) writeLocal(s);
     };
     void fetchOne();
     const off = subscribeTables('school', ['school_settings'], () => void fetchOne());
     return () => { alive = false; off(); };
-  }, [live, cloud.role, cloud.userId]);
+  }, [live, cloud.role, cloud.staffRole, cloud.userId]);
   const setSchool = (s: SchoolBilling) => {
     setState(s);
     writeLocal(s);
-    if (cloud.role === 'staff' && supabase) {
+    if (isAdmin(cloud) && supabase) {
       void supabase.from('school_settings').upsert({ id: 1, data: s, updated_at: new Date().toISOString() });
     }
   };

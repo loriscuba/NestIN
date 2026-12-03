@@ -1,0 +1,121 @@
+// Gestione utenti del personale (Amministratori e Insegnanti) per NestIN.
+// Gira sui server Supabase: qui, e solo qui, si usa la chiave di servizio (variabile d'ambiente
+// fornita da Supabase, mai nel codice dell'app). Ogni richiesta deve venire da un Amministratore attivo.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+type Role = 'admin' | 'teacher';
+const ROLES: Role[] = ['admin', 'teacher'];
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+const fail = (error: string, status = 400) => reply({ error }, status);
+
+/** Password provvisoria leggibile: 12 caratteri senza simboli ambigui. */
+function tempPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return fail('Metodo non consentito.', 405);
+
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+
+  // Chi chiama? Deve essere un Amministratore attivo.
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const { data: who } = await db.auth.getUser(token);
+  if (!who?.user) return fail('Accesso richiesto.', 401);
+  const me = await db.from('staff').select('role, active').eq('user_id', who.user.id).maybeSingle();
+  if (me.data?.role !== 'admin' || !me.data.active) return fail('Solo un Amministratore può gestire gli utenti.', 403);
+
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return fail('Richiesta non valida.'); }
+  const action = String(body.action ?? '');
+  const userId = typeof body.userId === 'string' ? body.userId : '';
+
+  const list = async () => {
+    const { data, error } = await db.from('staff').select('user_id, email, name, role, active, created_at').order('created_at');
+    if (error) throw error;
+    return data;
+  };
+  /** Deve restare almeno un Amministratore attivo. */
+  const otherActiveAdmins = async (exclude: string) => {
+    const { count } = await db.from('staff').select('user_id', { count: 'exact', head: true })
+      .eq('role', 'admin').eq('active', true).neq('user_id', exclude);
+    return count ?? 0;
+  };
+
+  try {
+    switch (action) {
+      case 'list':
+        return reply({ users: await list() });
+
+      case 'create': {
+        const email = String(body.email ?? '').trim().toLowerCase();
+        const name = String(body.name ?? '').trim();
+        const role = body.role as Role;
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("L'email non è valida.");
+        if (!name) return fail('Scrivi nome e cognome.');
+        if (!ROLES.includes(role)) return fail('Ruolo non valido.');
+        const password = tempPassword();
+        const created = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } });
+        if (created.error || !created.data.user) {
+          return fail(/already|registered|exists/i.test(created.error?.message ?? '')
+            ? 'Esiste già un account con questa email.' : `Non riesco a creare l'utente: ${created.error?.message}`);
+        }
+        const ins = await db.from('staff').insert({ user_id: created.data.user.id, email, name, role, active: true });
+        if (ins.error) { await db.auth.admin.deleteUser(created.data.user.id); throw ins.error; }
+        return reply({ users: await list(), password });
+      }
+
+      case 'update': {
+        if (!userId) return fail('Utente mancante.');
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim();
+        if (body.role !== undefined) {
+          if (!ROLES.includes(body.role as Role)) return fail('Ruolo non valido.');
+          if (body.role !== 'admin' && (await otherActiveAdmins(userId)) === 0) return fail('Deve restare almeno un Amministratore attivo.');
+          patch.role = body.role;
+        }
+        const { error } = await db.from('staff').update(patch).eq('user_id', userId);
+        if (error) throw error;
+        return reply({ users: await list() });
+      }
+
+      case 'setActive': {
+        if (!userId) return fail('Utente mancante.');
+        const active = body.active === true;
+        if (!active && userId === who.user.id) return fail('Non puoi disattivare il tuo stesso account.');
+        if (!active && (await otherActiveAdmins(userId)) === 0) return fail('Deve restare almeno un Amministratore attivo.');
+        // Disattivato = non può più accedere (sessioni comprese) finché non viene riattivato.
+        const ban = await db.auth.admin.updateUserById(userId, { ban_duration: active ? 'none' : '876000h' });
+        if (ban.error) throw ban.error;
+        const { error } = await db.from('staff').update({ active, updated_at: new Date().toISOString() }).eq('user_id', userId);
+        if (error) throw error;
+        return reply({ users: await list() });
+      }
+
+      case 'resetPassword': {
+        if (!userId) return fail('Utente mancante.');
+        const password = tempPassword();
+        const { error } = await db.auth.admin.updateUserById(userId, { password });
+        if (error) throw error;
+        return reply({ users: await list(), password });
+      }
+
+      default:
+        return fail('Azione sconosciuta.');
+    }
+  } catch (e) {
+    return fail(`Errore del server: ${e instanceof Error ? e.message : String(e)}`, 500);
+  }
+});
