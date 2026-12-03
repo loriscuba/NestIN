@@ -1,0 +1,240 @@
+import { useMemo, useState } from 'react';
+import {
+  BOOKING_META, DEMO_TODAY, SECTIONS, SECTION_IDS, useMeetings,
+  type BookingStatus, type MeetingSlot, type SectionId
+} from '@nestin/shared';
+import { useStore } from '../store';
+
+/**
+ * Agenda colloqui per le insegnanti: vista settimana o mese delle prenotazioni
+ * che i genitori fanno da NestApp. Legge gli stessi slot della pagina Colloqui
+ * (useMeetings), quindi una prenotazione nuova compare subito anche qui.
+ * L'Insegnante vede solo le sezioni che le sono assegnate, l'Amministratore tutte.
+ */
+
+type View = 'settimana' | 'mese';
+type Filter = 'prenotati' | 'attesa' | 'tutti';
+
+const DAY_MS = 86400000;
+const toDate = (iso: string) => new Date(iso + 'T00:00:00Z');
+const toIso = (d: Date) => d.toISOString().slice(0, 10);
+const addDays = (iso: string, n: number) => toIso(new Date(toDate(iso).getTime() + n * DAY_MS));
+/** Lunedì della settimana che contiene il giorno. */
+const monday = (iso: string) => addDays(iso, -((toDate(iso).getUTCDay() + 6) % 7));
+const firstOfMonth = (iso: string) => iso.slice(0, 8) + '01';
+const addMonths = (iso: string, n: number) => {
+  const d = toDate(firstOfMonth(iso));
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return toIso(d);
+};
+const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => toDate(iso).toLocaleDateString('it-IT', { ...o, timeZone: 'UTC' });
+const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+const endTime = (s: MeetingSlot) => {
+  const [h, m] = s.time.split(':').map(Number);
+  const t = h * 60 + m + s.mins;
+  return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+};
+const statusOf = (s: MeetingSlot): BookingStatus | 'libero' =>
+  !s.booking || s.booking.status === 'rifiutato' ? (s.booking ? 'rifiutato' : 'libero') : s.booking.status;
+
+/**
+ * Sezioni di cui l'Insegnante vede i colloqui. Finché le classi non sono assegnate
+ * alle singole insegnanti (in arrivo), un'Insegnante vede tutte le sezioni e può filtrarle.
+ */
+export function teacherSections(): SectionId[] {
+  return SECTION_IDS;
+}
+
+export function Agenda() {
+  const { kids, role } = useStore();
+  const { slots, setStatus } = useMeetings();
+  const allowedSecs = role === 'segreteria' ? SECTION_IDS : teacherSections();
+
+  const [view, setView] = useState<View>('settimana');
+  const [anchor, setAnchor] = useState(DEMO_TODAY);
+  const [sec, setSec] = useState<SectionId | 'all'>('all');
+  const [filter, setFilter] = useState<Filter>('prenotati');
+  const [openId, setOpenId] = useState<number | null>(null);
+
+  const secs = sec === 'all' ? allowedSecs : allowedSecs.filter((s) => s === sec);
+  const visible = useMemo(() => slots.filter((s) => {
+    if (!secs.includes(s.sec)) return false;
+    const st = statusOf(s);
+    if (filter === 'attesa') return st === 'attesa';
+    if (filter === 'prenotati') return st === 'attesa' || st === 'confermato';
+    return true;
+  }), [slots, secs, filter]);
+
+  // Intervallo mostrato
+  const start = view === 'settimana' ? monday(anchor) : monday(firstOfMonth(anchor));
+  const monthEnd = addDays(addMonths(anchor, 1), -1);
+  const days = view === 'settimana'
+    ? Array.from({ length: 7 }, (_, i) => addDays(start, i))
+    : Array.from({ length: Math.ceil((toDate(monthEnd).getTime() - toDate(start).getTime()) / DAY_MS / 7 + 1 / 7) * 7 }, (_, i) => addDays(start, i));
+  const rangeFrom = view === 'settimana' ? start : firstOfMonth(anchor);
+  const rangeTo = view === 'settimana' ? addDays(start, 6) : monthEnd;
+  const byDay = useMemo(() => {
+    const m = new Map<string, MeetingSlot[]>();
+    for (const s of visible) m.set(s.date, [...(m.get(s.date) ?? []), s]);
+    for (const l of m.values()) l.sort((a, b) => a.time.localeCompare(b.time));
+    return m;
+  }, [visible]);
+  // Nella settimana nascondo sabato e domenica se vuoti.
+  const shownDays = view === 'settimana' ? days.filter((d, i) => i < 5 || byDay.has(d)) : days;
+
+  const inRange = visible.filter((s) => s.date >= rangeFrom && s.date <= rangeTo);
+  const scope = slots.filter((s) => secs.includes(s.sec) && s.date >= rangeFrom && s.date <= rangeTo);
+  const count = (st: BookingStatus | 'libero') => scope.filter((s) => statusOf(s) === st).length;
+  const pendingAll = slots.filter((s) => secs.includes(s.sec) && s.booking?.status === 'attesa' && s.date >= DEMO_TODAY)
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+
+  const label = view === 'settimana'
+    ? `${fmt(rangeFrom, { day: 'numeric', month: 'short' })} – ${fmt(rangeTo, { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : fmt(rangeFrom, { month: 'long', year: 'numeric' });
+  const move = (n: number) => setAnchor(view === 'settimana' ? addDays(anchor, 7 * n) : addMonths(anchor, n));
+  const open = slots.find((s) => s.id === openId);
+  const kidName = (s: MeetingSlot) => kids.find((k) => k.id === s.booking?.kidId)?.name ?? 'Bambino';
+
+  const Event = ({ s, compact }: { s: MeetingSlot; compact?: boolean }) => {
+    const st = statusOf(s);
+    return (
+      <button
+        className={`ag-ev ${st}${openId === s.id ? ' sel' : ''}`}
+        style={{ borderLeftColor: `var(--${s.sec})` }}
+        onClick={() => setOpenId(openId === s.id ? null : s.id)}
+        title={`${s.time} · ${SECTIONS[s.sec].name}`}
+      >
+        <b>{s.time}</b>{' '}
+        {st === 'libero' || st === 'rifiutato' ? <span className="muted">Libero</span> : <span>{kidName(s)}</span>}
+        {!compact && <span className="ag-ev-sub">{SECTIONS[s.sec].name} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}</span>}
+      </button>
+    );
+  };
+
+  return (
+    <section className="stack">
+      <div className="card ag-toolbar">
+        <div className="row wrap between" style={{ gap: 12 }}>
+          <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="Vista">
+            <button className={`chip${view === 'settimana' ? ' on' : ''}`} onClick={() => setView('settimana')}>Settimana</button>
+            <button className={`chip${view === 'mese' ? ' on' : ''}`} onClick={() => setView('mese')}>Mese</button>
+          </div>
+          <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+            <button className="btn outline ag-nav" aria-label="Periodo precedente" onClick={() => move(-1)}>‹</button>
+            <button className="btn outline" onClick={() => setAnchor(DEMO_TODAY)}>Oggi</button>
+            <button className="btn outline ag-nav" aria-label="Periodo successivo" onClick={() => move(1)}>›</button>
+            <h2 className="ag-label">{label}</h2>
+          </div>
+        </div>
+        <div className="row wrap" style={{ gap: 12, alignItems: 'end' }}>
+          <label className="label ag-field">Sezione
+            <select className="input" value={sec} onChange={(e) => setSec(e.target.value as SectionId | 'all')}>
+              {allowedSecs.length > 1 && <option value="all">{role === 'segreteria' ? 'Tutte le sezioni' : 'Tutte le mie sezioni'}</option>}
+              {allowedSecs.map((id) => <option key={id} value={id}>{SECTIONS[id].name}</option>)}
+            </select>
+          </label>
+          <label className="label ag-field">Mostra
+            <select className="input" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+              <option value="prenotati">Prenotazioni</option>
+              <option value="attesa">Solo da confermare</option>
+              <option value="tutti">Anche gli slot liberi</option>
+            </select>
+          </label>
+          <div className="row wrap" style={{ gap: 6, marginLeft: 'auto' }}>
+            <span className="badge ok">{count('confermato')} {count('confermato') === 1 ? 'confermato' : 'confermati'}</span>
+            <span className="badge warn">{count('attesa')} da confermare</span>
+            <span className="badge navy-soft">{count('libero') + count('rifiutato')} {count('libero') + count('rifiutato') === 1 ? 'libero' : 'liberi'}</span>
+          </div>
+        </div>
+      </div>
+
+      {view === 'settimana' ? (
+        <div className="ag-week" style={{ gridTemplateColumns: `repeat(${shownDays.length}, minmax(0, 1fr))` }}>
+          {shownDays.map((d) => {
+            const list = byDay.get(d) ?? [];
+            return (
+              <div key={d} className={`ag-day${d === DEMO_TODAY ? ' today' : ''}`}>
+                <div className="ag-day-h">
+                  <span className="small muted">{fmt(d, { weekday: 'short' })}</span>
+                  <b>{fmt(d, { day: 'numeric', month: 'short' })}</b>
+                </div>
+                {list.length === 0 ? <div className="small muted ag-empty">—</div> : list.map((s) => <Event key={s.id} s={s} />)}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="ag-month">
+          {WEEKDAYS.map((w) => <div key={w} className="ag-wd small muted">{w}</div>)}
+          {days.map((d) => {
+            const list = byDay.get(d) ?? [];
+            const out = d.slice(0, 7) !== rangeFrom.slice(0, 7);
+            return (
+              <div key={d} className={`ag-cell${out ? ' out' : ''}${d === DEMO_TODAY ? ' today' : ''}`}>
+                <button className="ag-num" onClick={() => { setAnchor(d); setView('settimana'); }} title="Apri la settimana">
+                  {toDate(d).getUTCDate()}
+                </button>
+                {list.slice(0, 3).map((s) => <Event key={s.id} s={s} compact />)}
+                {list.length > 3 && (
+                  <button className="btn ghost small" onClick={() => { setAnchor(d); setView('settimana'); }}>+{list.length - 3} altri</button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {inRange.length === 0 && (
+        <div className="muted">Nessun colloquio {filter === 'attesa' ? 'da confermare ' : ''}in questo periodo.</div>
+      )}
+
+      {open && (
+        <div className="card ag-detail" role="region" aria-label="Dettaglio colloquio">
+          <div className="row between wrap">
+            <h2>{fmt(open.date, { weekday: 'long', day: 'numeric', month: 'long' })} · {open.time}–{endTime(open)}</h2>
+            <button className="btn ghost" onClick={() => setOpenId(null)} aria-label="Chiudi">Chiudi</button>
+          </div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <span className={`badge ${open.sec}`}>{SECTIONS[open.sec].name}</span>
+            {open.booking
+              ? <span className={`badge ${BOOKING_META[open.booking.status].cls}`}>{BOOKING_META[open.booking.status].label}</span>
+              : <span className="badge navy-soft">Libero</span>}
+          </div>
+          {open.booking && open.booking.status !== 'rifiutato' ? (
+            <>
+              <div><span className="label">Famiglia di</span> <b>{kidName(open)}</b></div>
+              {open.booking.note && <div><span className="label">Nota del genitore</span><div>{open.booking.note}</div></div>}
+              {open.booking.status === 'attesa' && (
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <button className="btn ok" onClick={() => setStatus(open.id, 'confermato')}>Conferma</button>
+                  <button className="btn warn" onClick={() => setStatus(open.id, 'rifiutato')}>Rifiuta</button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="muted">Nessuna prenotazione: le famiglie possono ancora sceglierlo da NestApp.</div>
+          )}
+        </div>
+      )}
+
+      <div className="card">
+        <div className="row between wrap">
+          <h2>Da confermare</h2>
+          <span className="badge warn">{pendingAll.length}</span>
+        </div>
+        {pendingAll.length === 0 && <div className="muted">Nessuna richiesta in attesa.</div>}
+        {pendingAll.map((s) => (
+          <div key={s.id} className="table-row" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) minmax(0,2fr)' }}>
+            <span><b>{fmt(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}</b> {s.time}</span>
+            <span><b>{kidName(s)}</b>{s.booking?.note && <div className="small muted">{s.booking.note}</div>}</span>
+            <span><span className={`badge ${s.sec}`}>{SECTIONS[s.sec].name}</span></span>
+            <span className="row wrap" style={{ gap: 6 }}>
+              <button className="btn ok" onClick={() => setStatus(s.id, 'confermato')}>Conferma</button>
+              <button className="btn warn" onClick={() => setStatus(s.id, 'rifiutato')}>Rifiuta</button>
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
