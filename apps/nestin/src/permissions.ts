@@ -17,6 +17,7 @@ export const SECTIONS_MAP: Section[] = [
   { path: '/diario', label: 'Diario', title: 'Diario della giornata', roles: ALL, why: 'Le insegnanti scrivono alle famiglie com’è andata la giornata.' },
   { path: '/bambini', label: 'Bambini', title: 'Bambini', roles: ALL, why: 'Allergie, deleghe e contatti servono in sezione; rette e corsi li vede solo l’Amministratore.' },
   { path: '/comunicazioni', label: 'Comunicazioni', title: 'Comunicazioni', roles: ALL, why: 'Avvisi alle famiglie, anche dalla singola sezione.' },
+  { path: '/agenda', label: 'Agenda', title: 'Agenda colloqui', roles: ALL, why: 'Le insegnanti vedono in settimana o nel mese i colloqui prenotati dai genitori.' },
   { path: '/colloqui', label: 'Colloqui', title: 'Colloqui con le famiglie', roles: ALL, why: 'Le insegnanti creano gli slot (anche in automatico) e confermano gli incontri.' },
   { path: '/pasti', label: 'Pasti', title: 'Pasti di lunedì 5 ottobre', roles: ADMIN, why: 'Ordini, costi e spesa della cucina sono gestione amministrativa.' },
   { path: '/rette', label: 'Rette', title: 'Rette', roles: ADMIN, why: 'Pagamenti delle famiglie: dati economici riservati.' },

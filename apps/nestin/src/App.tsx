@@ -16,6 +16,7 @@ import { Fatturazione } from './pages/Fatturazione';
 import { Colloqui } from './pages/Colloqui';
 import { Classi } from './pages/Classi';
 import { Impostazioni } from './pages/Impostazioni';
+import { Agenda } from './pages/Agenda';
 
 const ITEMS = SECTIONS_MAP;
 
@@ -69,6 +70,7 @@ export function App() {
             <Route path="/pasti" element={<Pasti />} />
             <Route path="/bambini" element={<Bambini />} />
             <Route path="/comunicazioni" element={<Comunicazioni />} />
+            <Route path="/agenda" element={<Agenda />} />
             <Route path="/colloqui" element={<Colloqui />} />
             <Route path="/rette" element={<Rette />} />
             <Route path="/corsi" element={<Corsi />} />
