@@ -17,7 +17,7 @@ const TABS = [
 ];
 
 export function App() {
-  const { child } = useStore();
+  const { child, newInvoices } = useStore();
   return (
     <div className="stage">
       <div className="phone">
@@ -43,7 +43,10 @@ export function App() {
         </div>
         <nav className="tabs" aria-label="Sezioni app">
           {TABS.map((t) => (
-            <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>{t.label}</NavLink>
+            <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
+              {t.label}
+              {t.to === '/rette' && newInvoices.length > 0 && <span className="tab-dot" aria-label="Nuova fattura" />}
+            </NavLink>
           ))}
         </nav>
       </div>

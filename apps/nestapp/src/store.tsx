@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, INITIAL_PAY, noticeVisibleTo, type DiaryEntry, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
+import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, INITIAL_PAY, noticeVisibleTo, useIssuedInvoices, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
 
 interface Absence { day: string; reason: string }
 
@@ -15,6 +15,11 @@ interface Store {
   clearAbsence: () => void;
   paid: boolean;
   pay: () => void;
+  /** Fatture emesse dalla segreteria per questo bambino, dalla più recente */
+  invoices: Invoice[];
+  /** Mesi (AAAA-MM) con una fattura arrivata mentre l'app era aperta e non ancora vista */
+  newInvoices: string[];
+  markInvoicesSeen: () => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -25,12 +30,20 @@ export function useStore(): Store {
   return c;
 }
 
-/** Stato in memoria. Quando ci sarà un backend, questo è il punto da sostituire con le chiamate API. */
+/** Stato in memoria (le fatture invece arrivano da NestIN). Quando ci sarà un backend, questo è il punto da sostituire con le chiamate API. */
 export function StoreProvider({ children }: { children: ReactNode }) {
   const child = INITIAL_KIDS.find((k) => k.id === DEMO_CHILD_ID)!;
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [absence, setAbsence] = useState<Absence | null>(null);
   const [paid, setPaid] = useState(INITIAL_PAY[child.id] === 'paid');
+  /** Condivise con NestIN: quando la segreteria emette le fatture, compaiono qui senza ricaricare. */
+  const { invoices: issued } = useIssuedInvoices();
+  const invoices = useMemo(
+    () => Object.keys(issued).sort().reverse().flatMap((m) => issued[m].filter((i) => i.kidId === child.id)),
+    [issued, child.id]
+  );
+  const [seen, setSeen] = useState<string[]>(() => invoices.map((i) => i.monthKey));
+  const newInvoices = invoices.map((i) => i.monthKey).filter((m) => !seen.includes(m));
 
   const value = useMemo<Store>(
     () => ({
@@ -44,9 +57,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sendAbsence: setAbsence,
       clearAbsence: () => setAbsence(null),
       paid,
-      pay: () => setPaid(true)
+      pay: () => setPaid(true),
+      invoices,
+      newInvoices,
+      markInvoicesSeen: () => setSeen(invoices.map((i) => i.monthKey))
     }),
-    [child, done, absence, paid]
+    [child, done, absence, paid, invoices, seen]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

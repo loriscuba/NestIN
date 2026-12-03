@@ -1,4 +1,6 @@
-import { SECTIONS, rettaOf, type Course, type Kid, type Payer, type SchoolBilling, type SectionId } from '@nestin/shared';
+import { SECTIONS } from './data';
+import { rettaOf } from './utils';
+import type { Course, Kid, Payer, SchoolBilling, SectionId } from './types';
 
 /** Soglia oltre la quale una fattura esente IVA paga 2 € di imposta di bollo. */
 export const BOLLO_THRESHOLD = 77.47;

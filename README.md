@@ -9,7 +9,9 @@ Piattaforma per la gestione di Asili Nido e Scuole Materne, divisa in due applic
 | `@nestin/shared` | Tipi, dati finti, tema grafico | `packages/shared` | – |
 
 > **Stato: demo con dati finti.** Nessun database né backend: lo stato vive in memoria
-> (ricaricando la pagina si riparte da zero). Le due app non sono ancora collegate tra loro.
+> (ricaricando la pagina si riparte da zero). Fanno eccezione colloqui e fatture emesse, salvati nel `localStorage`
+> del browser: con NestIN e NestApp aperte nello stesso browser e sullo stesso indirizzo (es. GitHub Pages)
+> le due schede si aggiornano a vicenda in tempo reale. In locale (porte 5173/5174) sono origini diverse e non si vedono.
 > Cliente di riferimento per la demo: Asilo G.B. Vadone, Quiliano (SV).
 
 ## Demo online
@@ -44,7 +46,8 @@ Selettore "Accedi come" in alto a destra: **Segreteria** vede tutto, **Maestra**
 
 ## NestApp (genitori)
 
-Oggi (presenza e diario), segnalazione assenza, Menù, Avvisi con azione (prenota, autorizza), Rette con pagamento simulato.
+Oggi (presenza e diario), segnalazione assenza, Menù, Avvisi con azione (prenota, autorizza), Rette con pagamento simulato
+e **fatture scaricabili in PDF** (mese precedente e mese corrente appena emesso dalla segreteria).
 Gli avvisi sono filtrati per sezione del figlio.
 
 ## Struttura

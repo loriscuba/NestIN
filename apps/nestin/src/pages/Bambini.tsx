@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { PAY_META, SECTIONS, eur2, initials } from '@nestin/shared';
 import { Link } from 'react-router-dom';
 import { useStore } from '../store';
-import { DEFAULT_MONTH, buildLines, monthOf } from '../billing';
+import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
   const { kids, pay, role, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();

@@ -5,7 +5,7 @@ import {
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { buildInvoices, monthOf, type Invoice } from './billing';
+import { buildInvoices, monthOf, useIssuedInvoices, type Invoice } from '@nestin/shared';
 
 export type Role = 'segreteria' | 'maestra';
 
@@ -61,7 +61,7 @@ export function useStore(): Store {
   return c;
 }
 
-/** Stato interamente in memoria: ricaricando la pagina si riparte dai dati finti. */
+/** Stato in memoria (ricaricando si riparte dai dati finti), tranne le fatture emesse che sono condivise con NestApp. */
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role>('segreteria');
   const [kids, setKids] = useState<Kid[]>(INITIAL_KIDS);
@@ -78,7 +78,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [enrollments, setEnrollments] = useState<Record<number, number[]>>(INITIAL_ENROLLMENTS);
   const [payers] = useState<Record<number, Payer>>(INITIAL_PAYERS);
   const [school, setSchool] = useState<SchoolBilling>(SCHOOL_BILLING_DEFAULT);
-  const [invoices, setInvoices] = useState<Record<string, Invoice[]>>({});
+  /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
+  const { invoices, save: setInvoices } = useIssuedInvoices();
 
   /** Ultimo numero di fattura usato nell'anno (la numerazione riparte a gennaio). */
   const lastSeq = (year: number): number =>
@@ -140,7 +141,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       generateInvoices: (monthKey) => {
         if (invoices[monthKey]?.length) return;
         const batch = buildInvoices(monthKey, kids, enrollments, courses, payers, school, lastSeq(monthOf(monthKey).year) + 1);
-        setInvoices((inv) => ({ ...inv, [monthKey]: batch }));
+        setInvoices((inv) => (inv[monthKey]?.length ? inv : { ...inv, [monthKey]: batch }));
       },
       cancelInvoices: (monthKey) => {
         if (!canCancel(monthKey)) return;
