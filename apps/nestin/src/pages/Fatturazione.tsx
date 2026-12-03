@@ -203,7 +203,7 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
       {field('firstNumber', 'Primo numero fattura da usare')}
       {field('numSuffix', 'Sezionale dopo il numero (es. /00)')}
       <div className="muted small" style={{ gridColumn: '1 / -1' }}>
-        Esempio: {value.firstNumber}{value.numSuffix}. Se nello stesso sezionale del gestionale emetti anche altre fatture, metti qui il numero successivo all'ultima emessa
+        Esempio: {value.firstNumber}{value.numSuffix}. Nell'XML va solo il numero ({value.firstNumber}): il sezionale lo aggiunge il portale quando scegli Sezionale all'import. Se nello stesso sezionale del gestionale emetti anche altre fatture, metti qui il numero successivo all'ultima emessa
         (es. dopo la 1225/00 scrivi 1226), oppure usa un sezionale dedicato alle rette. NestIN continua sempre dall'ultimo numero che ha già usato.
       </div>
       <label className="flagchk" style={{ alignSelf: 'end' }}>
