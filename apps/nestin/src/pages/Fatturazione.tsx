@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { SECTIONS, eur2, lastName, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
-import { BOLLO_THRESHOLD, DEFAULT_MONTH, SCHOOL_MONTHS, buildLines, cap, itDate, monthOf, type Invoice } from '../billing';
+import { BOLLO_THRESHOLD, DEFAULT_MONTH, SCHOOL_MONTHS, buildLines, cap, itDate, monthOf, type Invoice } from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
 const ex = () => import('../exporters');
 
