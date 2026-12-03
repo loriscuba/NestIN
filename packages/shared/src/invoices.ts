@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isLive, subscribeTables, supabase, useCloud } from './cloud';
+import { isAdmin, subscribeTables, supabase, useCloud } from './cloud';
 import { INITIAL_COURSES, INITIAL_ENROLLMENTS, INITIAL_KIDS, INITIAL_PAYERS, SCHOOL_BILLING_DEFAULT } from './data';
 import { buildInvoices, type Invoice } from './billing';
 
@@ -57,7 +57,9 @@ async function pushDiff(prev: Record<string, Invoice[]>, next: Record<string, In
  */
 export function useIssuedInvoices() {
   const cloud = useCloud();
-  const live = isLive(cloud);
+  /** Le fatture le leggono solo l'Amministratore (tutte) e la famiglia (le proprie). */
+  const admin = isAdmin(cloud);
+  const live = admin || cloud.role === 'family';
   const [local, setLocal] = useState<Record<string, Invoice[]>>(load);
   const [remote, setRemote] = useState<Record<string, Invoice[]> | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -81,18 +83,18 @@ export function useIssuedInvoices() {
       setRemote(grouped);
       setSyncError(null);
       // Il gestore tiene anche una copia nel browser: serve se poi Supabase non risponde.
-      if (cloud.role === 'staff') { writeLocal(grouped); setLocal(grouped); }
+      if (admin) { writeLocal(grouped); setLocal(grouped); }
     };
     void fetchAll();
     const off = subscribeTables('invoices', ['invoices'], () => void fetchAll());
     return () => { alive = false; off(); };
-  }, [live, cloud.role, cloud.userId]);
+  }, [live, admin, cloud.userId]);
 
   const invoices = remote ?? local;
 
   const save = (fn: (cur: Record<string, Invoice[]>) => Record<string, Invoice[]>) => {
     const cur = remoteRef.current;
-    if (cur && cloud.role === 'staff') {
+    if (cur && admin) {
       const next = fn(cur);
       setRemote(next);
       writeLocal(next);

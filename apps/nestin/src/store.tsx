@@ -5,7 +5,7 @@ import {
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { buildInvoices, monthOf, useIssuedInvoices, type Invoice } from '@nestin/shared';
+import { buildInvoices, monthOf, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
 import { loadImports, saveImports, type ImportedInvoice, type LocalImports } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 
@@ -71,7 +71,10 @@ export function useStore(): Store {
 
 /** Stato in memoria (ricaricando si riparte dai dati finti), tranne le fatture emesse che sono condivise con NestApp. */
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<Role>('segreteria');
+  const [demoRole, setRole] = useState<Role>('segreteria');
+  /** Con l'accesso il ruolo lo decide l'account (Amministratore/Insegnante); nella demo senza accesso si sceglie dal menu. */
+  const cloud = useCloud();
+  const role: Role = cloud.role === 'staff' ? (cloud.staffRole === 'admin' ? 'segreteria' : 'maestra') : demoRole;
   const [imports, setImports] = useState<LocalImports>(loadImports);
   const [kids, setKids] = useState<Kid[]>(() => [...INITIAL_KIDS, ...imports.kids]);
   const [pay, setPay] = useState(INITIAL_PAY);

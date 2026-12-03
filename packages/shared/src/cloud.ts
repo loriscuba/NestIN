@@ -38,8 +38,15 @@ export const cloudConfigured = !!supabase;
  */
 export type CloudRole = 'loading' | 'local' | 'staff' | 'family' | 'other';
 
+/** Ruolo del personale nella scuola. */
+export type StaffRole = 'admin' | 'teacher';
+export const STAFF_ROLE_LABEL: Record<StaffRole, string> = { admin: 'Amministratore', teacher: 'Insegnante' };
+
 export interface CloudState {
   role: CloudRole;
+  /** Solo per il personale (role = staff) */
+  staffRole?: StaffRole;
+  name?: string;
   userId?: string;
   email?: string;
   /** Bambini della famiglia collegata (solo per role = family) */
@@ -59,9 +66,10 @@ async function resolve(): Promise<void> {
     const user = session?.user;
     if (!user) return set({ role: 'local', kidIds: [] });
     const base = { userId: user.id, email: user.email ?? undefined };
-    const staff = await supabase.from('staff').select('user_id').eq('user_id', user.id).maybeSingle();
+    const staff = await supabase.from('staff').select('role, active, name').eq('user_id', user.id).maybeSingle();
     if (staff.error) throw staff.error;
-    if (staff.data) return set({ ...base, role: 'staff', kidIds: [] });
+    if (staff.data && !staff.data.active) return set({ ...base, role: 'other', kidIds: [], error: 'Questo account è disattivato.' });
+    if (staff.data) return set({ ...base, role: 'staff', staffRole: staff.data.role as StaffRole, name: staff.data.name || undefined, kidIds: [] });
     const kids = await supabase.from('kids').select('id');
     if (kids.error) throw kids.error;
     if (kids.data.length) return set({ ...base, role: 'family', kidIds: kids.data.map((k) => k.id as number) });
@@ -83,8 +91,39 @@ export function useCloud(): CloudState {
   return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state, () => state);
 }
 
-/** true se i dati vanno letti da Supabase (gestore o famiglia collegati). */
+/** true se i dati vanno letti da Supabase (personale o famiglia collegati). */
 export const isLive = (c: CloudState): boolean => c.role === 'staff' || c.role === 'family';
+/** Amministratore collegato: l'unico che legge e scrive fatture, listino e dati di pagamento. */
+export const isAdmin = (c: CloudState): boolean => c.role === 'staff' && c.staffRole === 'admin';
+
+/** Utente del personale come lo vede l'Amministratore. */
+export interface StaffUser { user_id: string; email: string | null; name: string; role: StaffRole; active: boolean; created_at: string }
+export type StaffAction =
+  | { action: 'list' }
+  | { action: 'create'; email: string; name: string; role: StaffRole }
+  | { action: 'update'; userId: string; name?: string; role?: StaffRole }
+  | { action: 'setActive'; userId: string; active: boolean }
+  | { action: 'resetPassword'; userId: string };
+
+/**
+ * Gestione utenti: passa dalla funzione "admin-users" sul server Supabase, che controlla che
+ * chi chiama sia un Amministratore attivo e usa la chiave di servizio (mai nel browser).
+ */
+export async function staffAdmin(req: StaffAction): Promise<{ users?: StaffUser[]; password?: string; error?: string }> {
+  if (!supabase) return { error: 'Collegamento a Supabase non configurato.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-users', { body: req });
+    if (error) {
+      // Il messaggio in italiano della funzione è nel corpo della risposta.
+      const ctx = (error as { context?: Response }).context;
+      try { const j = ctx ? await ctx.json() : null; if (j?.error) return { error: j.error }; } catch { /* ignore */ }
+      return { error: italian(error.message) };
+    }
+    return data;
+  } catch (e) {
+    return { error: italian(String(e)) };
+  }
+}
 
 const italian = (msg: string): string =>
   /invalid login credentials/i.test(msg) ? 'Email o password non corrette.'

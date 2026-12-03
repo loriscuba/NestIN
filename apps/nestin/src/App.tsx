@@ -1,5 +1,7 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { BrandMark, CloudAccount, DEMO_DATE } from '@nestin/shared';
+import { BrandMark, CloudAccount, DEMO_DATE, useCloud } from '@nestin/shared';
+import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
+import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
 import { Dashboard } from './pages/Dashboard';
 import { Presenze } from './pages/Presenze';
@@ -13,23 +15,12 @@ import { Corsi } from './pages/Corsi';
 import { Fatturazione } from './pages/Fatturazione';
 import { Colloqui } from './pages/Colloqui';
 
-interface Item { path: string; label: string; title: string; roles: Role[] }
-const ITEMS: Item[] = [
-  { path: '/', label: 'Panoramica', title: 'Panoramica', roles: ['segreteria', 'maestra'] },
-  { path: '/presenze', label: 'Presenze', title: 'Presenze di oggi', roles: ['segreteria', 'maestra'] },
-  { path: '/diario', label: 'Diario', title: 'Diario della giornata', roles: ['maestra', 'segreteria'] },
-  { path: '/pasti', label: 'Pasti', title: 'Pasti di lunedì 5 ottobre', roles: ['segreteria'] },
-  { path: '/bambini', label: 'Bambini', title: 'Bambini', roles: ['segreteria', 'maestra'] },
-  { path: '/comunicazioni', label: 'Comunicazioni', title: 'Comunicazioni', roles: ['segreteria', 'maestra'] },
-  { path: '/colloqui', label: 'Colloqui', title: 'Colloqui con le famiglie', roles: ['segreteria', 'maestra'] },
-  { path: '/rette', label: 'Rette', title: 'Rette', roles: ['segreteria'] },
-  { path: '/corsi', label: 'Corsi', title: 'Listino corsi', roles: ['segreteria'] },
-  { path: '/fatturazione', label: 'Fatturazione', title: 'Fatturazione mensile', roles: ['segreteria'] },
-  { path: '/economico', label: 'Economico', title: 'Economico', roles: ['segreteria'] }
-];
+const ITEMS = SECTIONS_MAP;
 
 export function App() {
   const { role, setRole, syncError } = useStore();
+  const cloud = useCloud();
+  const staffLogged = cloud.role === 'staff';
   const { pathname } = useLocation();
   const visible = ITEMS.filter((i) => i.roles.includes(role));
   const current = ITEMS.find((i) => i.path === pathname) ?? ITEMS[0];
@@ -46,13 +37,17 @@ export function App() {
             ))}
           </nav>
           <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-            <label className="role">
-              Vista
-              <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="segreteria">Segreteria</option>
-                <option value="maestra">Maestra</option>
-              </select>
-            </label>
+            {staffLogged ? (
+              <span className="badge navy-soft" title="Ruolo del tuo account">{ROLE_LABEL[role]}</span>
+            ) : (
+              <label className="role" title="Demo senza accesso: prova le due viste">
+                Vista demo
+                <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+                  <option value="segreteria">{ROLE_LABEL.segreteria}</option>
+                  <option value="maestra">{ROLE_LABEL.maestra}</option>
+                </select>
+              </label>
+            )}
             <CloudAccount who="gestore" />
           </div>
         </div>
@@ -76,6 +71,7 @@ export function App() {
             <Route path="/corsi" element={<Corsi />} />
             <Route path="/fatturazione" element={<Fatturazione />} />
             <Route path="/economico" element={<Economico />} />
+            <Route path="/utenti" element={<Utenti />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         ) : (

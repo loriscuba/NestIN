@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { changePassword, cloudConfigured, signIn, signOut, useCloud } from './cloud';
+import { STAFF_ROLE_LABEL, changePassword, cloudConfigured, signIn, signOut, useCloud } from './cloud';
 
 const ROLE_LABEL = { staff: 'Gestore', family: 'Famiglia', other: 'Account senza permessi', local: '', loading: '' } as const;
 
@@ -52,10 +52,10 @@ function Login({ who }: { who: 'gestore' | 'famiglia' }) {
   };
   return (
     <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <strong>{who === 'gestore' ? 'Accesso gestore' : 'Accesso famiglia'}</strong>
+      <strong>{who === 'gestore' ? 'Accesso personale' : 'Accesso famiglia'}</strong>
       <div className="muted" style={{ fontSize: 14 }}>
         {who === 'gestore'
-          ? 'Con l’accesso, fatture, corsi e dati di fatturazione si salvano online e si vedono da ogni dispositivo.'
+          ? 'Accedi con il tuo account di Amministratore o Insegnante: vedi le sezioni del tuo ruolo e i dati si salvano online.'
           : 'Con l’accesso vedi le fatture della tua famiglia da qualsiasi dispositivo.'}
       </div>
       <input className="input" type="email" autoComplete="username" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -80,11 +80,12 @@ function Account({ onDone }: { onDone: () => void }) {
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div><span className={`badge ${cloud.role === 'other' ? 'warn' : 'ok'}`}>{ROLE_LABEL[cloud.role]}</span></div>
+      <div><span className={`badge ${cloud.role === 'other' ? 'warn' : 'ok'}`}>{cloud.staffRole ? STAFF_ROLE_LABEL[cloud.staffRole] : ROLE_LABEL[cloud.role]}</span></div>
+      {cloud.name && <div><strong>{cloud.name}</strong></div>}
       <div style={{ wordBreak: 'break-all' }}><strong>{cloud.email}</strong></div>
       <div className="muted" style={{ fontSize: 14 }}>
         {cloud.role === 'other'
-          ? 'Questo account non è ancora collegato né alla segreteria né a una famiglia.'
+          ? (cloud.error ?? 'Questo account non è ancora collegato né al personale né a una famiglia.')
           : 'Dati sincronizzati online: le modifiche si vedono subito sugli altri dispositivi.'}
       </div>
       {showPw ? (
