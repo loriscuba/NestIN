@@ -10,4 +10,6 @@ export * from './cloud';
 export { CloudAccount } from './CloudAccount';
 export * from './classes';
 export { LoginScreen, isDemoMode, leaveDemoMode } from './LoginScreen';
+export { ForcePasswordChange } from './ForcePasswordChange';
 export * from './prefs';
+export * from './nestappSections';

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, SECTIONS, classOfKid, cloudConfigured, firstName, subscribeTables, supabase, useClasses, useClassesCloud, useCloud } from '@nestin/shared';
+import { BrandMark, SECTIONS, classOfKid, cloudConfigured, firstName, subscribeTables, supabase, useClasses, useClassesCloud, useCloud, useNestAppSections, type NestAppSectionKey } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -14,15 +14,15 @@ import { NotifyPrompt } from './NotifyPrompt';
 import { syncPush } from './push';
 
 /**
- * Sezioni dell'app genitori. Per ora è visibile SOLO "Colloqui": le altre sono pronte ma nascoste.
- * Per riattivarne una basta mettere `visible: true`.
+ * Sezioni dell'app genitori. Quali si vedono lo decide l'Amministratore in NestIN → Permessi
+ * (tabella nestapp_sections; alla partenza solo Colloqui). Il database applica la stessa scelta ai dati.
  */
-const SECTIONS_APP = [
-  { to: '/', label: 'Colloqui', element: <Colloqui />, visible: true, module: 'colloqui' },
-  { to: '/oggi', label: 'Oggi', element: <Oggi />, visible: false, module: 'diario' },
-  { to: '/menu', label: 'Menù', element: <Menu />, visible: false, module: 'pasti' },
-  { to: '/avvisi', label: 'Avvisi', element: <Avvisi />, visible: false, module: 'comunicazioni' },
-  { to: '/rette', label: 'Rette', element: <Rette />, visible: false, module: 'rette' }
+const SECTIONS_APP: { key: NestAppSectionKey; to: string; label: string; element: React.ReactNode; module: string }[] = [
+  { key: 'colloqui', to: '/', label: 'Colloqui', element: <Colloqui />, module: 'colloqui' },
+  { key: 'oggi', to: '/oggi', label: 'Oggi', element: <Oggi />, module: 'diario' },
+  { key: 'menu', to: '/menu', label: 'Menù', element: <Menu />, module: 'pasti' },
+  { key: 'avvisi', to: '/avvisi', label: 'Avvisi', element: <Avvisi />, module: 'comunicazioni' },
+  { key: 'rette', to: '/rette', label: 'Rette', element: <Rette />, module: 'rette' }
 ];
 
 /** Moduli spenti dal superuser in NestIN: spariscono anche qui. */
@@ -69,7 +69,8 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
   const cls = useClasses();
   const myClass = classOfKid(cls, child.id);
   const off = useModulesOff();
-  const shown = SECTIONS_APP.filter((s) => s.visible && !off.has(s.module));
+  const { visible } = useNestAppSections();
+  const shown = SECTIONS_APP.filter((s) => visible[s.key] && !off.has(s.module));
   const tabs = shown;
   const visibleTo = new Set(tabs.map((t) => t.to));
   return (

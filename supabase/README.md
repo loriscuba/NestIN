@@ -29,8 +29,17 @@ La mappa sezioni → ruoli dell'interfaccia è in `apps/nestin/src/permissions.t
 | classes, class_kids | tutto | legge | la classe dei propri figli (class_kids) | niente |
 | teacher_links (maestra → classe o bambino) | tutto | i propri | niente | niente |
 | school_prefs (maestre per classe/bambino) | legge e modifica | legge | niente | niente |
+| nestapp_sections (sezioni visibili in NestApp) | legge e modifica | legge | legge | niente |
+
+Le regole delle famiglie su diario, presenze, assenze, avvisi, rette, fatture e colloqui valgono solo se la
+sezione corrispondente è visibile in NestApp (`private.family_section`).
 
 ## Gestione utenti
+
+Password provvisoria: quando l'Amministratore crea un utente o gli rigenera la password, `staff.must_change_password`
+diventa true. Finché l'utente non sceglie una password sua (NestIN glielo chiede subito dopo l'accesso) le funzioni
+`is_staff`, `is_admin`, `is_superuser` e `can` restituiscono false: nessun dato visibile. Il flag si azzera da solo
+quando cambia la password (trigger `on_password_changed` su `auth.users`).
 
 Accesso con nome utente: funzione `functions/username-login` (trova l'email lato server, risposta uguale se il nome non esiste).
 

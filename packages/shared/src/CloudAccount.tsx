@@ -91,7 +91,7 @@ function Account({ onDone }: { onDone: () => void }) {
       </div>
       {showPw ? (
         <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <input className="input" type="password" autoComplete="new-password" placeholder="Nuova password (min. 8 caratteri)" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          <input className="input" type="password" autoComplete="new-password" placeholder="Nuova password (min. 10, lettere e numeri)" value={pw} onChange={(e) => setPw(e.target.value)} required />
           <button className="btn primary">Salva password</button>
         </form>
       ) : (

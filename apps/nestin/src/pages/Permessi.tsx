@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { NESTAPP_SECTIONS, useNestAppSections, type NestAppSectionKey } from '@nestin/shared';
 import { CONFIGURABLE, ROLE_LABEL, SECTIONS_MAP, usePerms } from '../permissions';
 import type { Role } from '../store';
 
@@ -19,6 +20,12 @@ export function Permessi() {
     setBusy(null);
   };
   const reserved = SECTIONS_MAP.filter((s) => s.locked);
+  const app = useNestAppSections();
+  const toggleApp = async (key: NestAppSectionKey, on: boolean) => {
+    setBusy(`app-${key}`);
+    setErr(await app.setVisible(key, on));
+    setBusy(null);
+  };
 
   return (
     <div className="stack">
@@ -61,6 +68,29 @@ export function Permessi() {
               })}
             </tbody>
           </table>
+        </div>
+      </div>
+      <div className="card">
+        <h2>App delle famiglie (NestApp)</h2>
+        <div className="muted">
+          Scegli quali sezioni vedono i genitori. Una sezione nascosta sparisce subito dall’app e i suoi dati non
+          sono leggibili dalle famiglie, nemmeno dal database.
+        </div>
+        {!app.live && <div className="badge warn" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>Demo senza server: le modifiche non vengono salvate.</div>}
+        <div className="stack" style={{ gap: 0 }}>
+          {NESTAPP_SECTIONS.map((s) => {
+            const off = modules[s.module] === false;
+            return (
+              <label key={s.key} className="row" style={{ gap: 12, alignItems: 'center', padding: '10px 0', borderTop: '1px solid var(--line)', opacity: off ? 0.55 : 1, cursor: off ? 'default' : 'pointer' }}>
+                <input type="checkbox" style={{ width: 22, height: 22, flex: 'none' }} checked={app.visible[s.key] === true && !off}
+                  disabled={!!busy || off} onChange={(e) => void toggleApp(s.key, e.target.checked)} />
+                <span>
+                  <strong>{s.label}</strong>
+                  <span className="muted small"> · {off ? 'Modulo spento dal superuser' : s.why}</span>
+                </span>
+              </label>
+            );
+          })}
         </div>
       </div>
       <div className="card">

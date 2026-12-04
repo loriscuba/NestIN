@@ -57,7 +57,7 @@ function UserAdmin({ myId }: { myId: string }) {
         <div className="card sun" role="status">
           <strong>Password provvisoria per {secret.who}</strong>
           <div style={{ fontFamily: 'monospace', fontSize: 20, letterSpacing: 1 }}>{secret.password}</div>
-          <div className="muted">Comunicala alla persona: dopo il primo accesso può cambiarla da ☁ → Cambia password. Non verrà mostrata di nuovo.</div>
+          <div className="muted">Comunicala alla persona: al primo accesso NestIN le chiede di sceglierne una sua (finché non lo fa non vede nessun dato). Non verrà mostrata di nuovo.</div>
           <div><button className="btn outline" onClick={() => setSecret(null)}>Fatto</button></div>
         </div>
       )}
@@ -79,7 +79,7 @@ function UserAdmin({ myId }: { myId: string }) {
                   const locked = su && !me;
                   return (
                     <tr key={u.user_id} style={{ borderTop: '1px solid var(--line)', opacity: u.active ? 1 : 0.6 }}>
-                      <td style={{ padding: '10px 8px 10px 0' }}><strong>{u.name || '—'}</strong>{me && <span className="muted"> (tu)</span>}{su && <span className="badge navy-soft" style={{ marginLeft: 6 }}>Superuser</span>}</td>
+                      <td style={{ padding: '10px 8px 10px 0' }}><strong>{u.name || '—'}</strong>{me && <span className="muted"> (tu)</span>}{su && <span className="badge navy-soft" style={{ marginLeft: 6 }}>Superuser</span>}{u.must_change_password && <span className="badge warn" style={{ marginLeft: 6 }} title="Al primo accesso deve sceglierne una sua">Password provvisoria</span>}</td>
                       <td style={{ padding: '10px 8px' }}>
                         <button className="btn ghost" disabled={!!busy || locked} title="Cambia nome utente"
                           onClick={() => {

@@ -1,0 +1,79 @@
+name: Backup database Supabase
+
+# Copia del database NestIN (ruoli, struttura, dati) ogni notte e su richiesta.
+# Il repository è pubblico: i file sono cifrati (AES-256, GPG) prima di essere salvati come artifact,
+# quindi senza la passphrase non sono leggibili da nessuno.
+#
+# Da configurare una volta in GitHub → Settings → Secrets and variables → Actions → Secrets:
+#   SUPABASE_DB_URL     stringa di connessione al database (Supabase → Connect → Session pooler),
+#                       con la password del database al posto di [YOUR-PASSWORD]
+#   BACKUP_PASSPHRASE   frase lunga e casuale, conservata FUORI da GitHub (es. gestore di password):
+#                       senza di lei il backup non si può ripristinare
+# Finché i due segreti mancano, il workflow si chiude subito senza fare nulla.
+# Ripristino: vedi supabase/BACKUP.md.
+
+on:
+  schedule:
+    - cron: '30 1 * * *' # ogni notte alle 01:30 UTC (02:30 ora italiana d'inverno)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Controllo configurazione
+        id: cfg
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::Backup non configurato: mancano i segreti SUPABASE_DB_URL e/o BACKUP_PASSPHRASE."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: supabase/setup-cli@v1
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          version: latest
+
+      - name: Copia del database
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p dump
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f dump/roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f dump/schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f dump/data.sql --use-copy --data-only
+          # Controllo minimo: i file non devono essere vuoti.
+          for f in dump/roles.sql dump/schema.sql dump/data.sql; do test -s "$f" || { echo "::error::$f è vuoto"; exit 1; }; done
+          ls -l dump
+
+      - name: Cifratura
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y-%m-%d_%H%M)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          tar -czf - -C dump . | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 -o "nestin-backup-$stamp.tar.gz.gpg" 3<<<"$BACKUP_PASSPHRASE"
+          rm -rf dump
+          sha256sum "nestin-backup-$stamp.tar.gz.gpg"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          name: nestin-backup-${{ env.STAMP }}
+          path: nestin-backup-${{ env.STAMP }}.tar.gz.gpg
+          retention-days: 30
+          if-no-files-found: error

@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
-import { BrandMark, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud } from '@nestin/shared';
+import { BrandMark, CloudAccount, DEMO_DATE, ForcePasswordChange, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
 import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
@@ -39,6 +39,7 @@ export function App() {
   const [demo, setDemo] = useState(isDemoMode);
   const menu = useSidebar();
   if (!staffLogged && !demo) return <LoginScreen onDemo={() => setDemo(true)} />;
+  if (staffLogged && cloud.mustChangePassword) return <ForcePasswordChange />;
 
   const account = (
     <div className="row" style={{ gap: 12, alignItems: 'center' }}>
