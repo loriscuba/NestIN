@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
-import { BrandMark, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud } from '@nestin/shared';
+import { BrandMark, ChangePasswordScreen, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
 import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
@@ -20,6 +20,7 @@ import { Impostazioni } from './pages/Impostazioni';
 import { Agenda } from './pages/Agenda';
 import { Permessi } from './pages/Permessi';
 import { Moduli } from './pages/Moduli';
+import { Sezioni } from './pages/Sezioni';
 import { MenuButton, Sidebar, useSidebar } from './Sidebar';
 
 const ITEMS = SECTIONS_MAP;
@@ -34,11 +35,12 @@ export function App() {
   const current = ITEMS.find((i) => i.path === pathname) ?? ITEMS[0];
   const allowed = visible.some((i) => i.path === current.path);
   /** Prima sezione visibile: ci si torna se si apre una pagina non permessa. */
-  const home = visible[0]?.path ?? '/';
+  const home = (visible.find((i) => i.key === 'panoramica') ?? visible.find((i) => i.key === 'colloqui') ?? visible[0])?.path ?? '/';
   /** Si entra solo dopo l'accesso; la modalità demo è possibile solo se il server non risponde. */
   const [demo, setDemo] = useState(isDemoMode);
   const menu = useSidebar();
   if (!staffLogged && !demo) return <LoginScreen onDemo={() => setDemo(true)} />;
+  if (staffLogged && cloud.mustChangePassword) return <ChangePasswordScreen />;
 
   const account = (
     <div className="row" style={{ gap: 12, alignItems: 'center' }}>
@@ -101,6 +103,7 @@ export function App() {
             <Route path="/impostazioni" element={<Impostazioni />} />
             <Route path="/utenti" element={<Utenti />} />
             <Route path="/permessi" element={<Permessi />} />
+            <Route path="/sezioni" element={<Sezioni />} />
             <Route path="/moduli" element={<Moduli />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
