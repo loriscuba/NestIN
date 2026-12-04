@@ -48,6 +48,8 @@ export interface CloudState {
   staffRole?: StaffRole;
   /** Superuser (solo Loris): l'unico che accende e spegne i moduli dell'applicazione */
   superuser?: boolean;
+  /** Password provvisoria ancora da cambiare: finché è true l'app mostra solo il cambio password */
+  mustChangePassword?: boolean;
   name?: string;
   userId?: string;
   email?: string;
@@ -68,10 +70,10 @@ async function resolve(): Promise<void> {
     const user = session?.user;
     if (!user) return set({ role: 'local', kidIds: [] });
     const base = { userId: user.id, email: user.email ?? undefined };
-    const staff = await supabase.from('staff').select('role, active, name, is_superuser').eq('user_id', user.id).maybeSingle();
+    const staff = await supabase.from('staff').select('role, active, name, is_superuser, must_change_password').eq('user_id', user.id).maybeSingle();
     if (staff.error) throw staff.error;
     if (staff.data && !staff.data.active) return set({ ...base, role: 'other', kidIds: [], error: 'Questo account è disattivato.' });
-    if (staff.data) return set({ ...base, role: 'staff', staffRole: staff.data.role as StaffRole, superuser: staff.data.is_superuser === true, name: staff.data.name || undefined, kidIds: [] });
+    if (staff.data) return set({ ...base, role: 'staff', staffRole: staff.data.role as StaffRole, superuser: staff.data.is_superuser === true, mustChangePassword: staff.data.must_change_password === true, name: staff.data.name || undefined, kidIds: [] });
     const kids = await supabase.from('kids').select('id');
     if (kids.error) throw kids.error;
     if (kids.data.length) return set({ ...base, role: 'family', kidIds: kids.data.map((k) => k.id as number) });
@@ -99,7 +101,7 @@ export const isLive = (c: CloudState): boolean => c.role === 'staff' || c.role =
 export const isAdmin = (c: CloudState): boolean => c.role === 'staff' && c.staffRole === 'admin';
 
 /** Utente del personale come lo vede l'Amministratore. */
-export interface StaffUser { user_id: string; email: string | null; username: string | null; name: string; role: StaffRole; active: boolean; is_superuser?: boolean; created_at: string }
+export interface StaffUser { user_id: string; email: string | null; username: string | null; name: string; role: StaffRole; active: boolean; is_superuser?: boolean; must_change_password?: boolean; created_at: string }
 export type StaffAction =
   | { action: 'list' }
   | { action: 'create'; email: string; username?: string; name: string; role: StaffRole }
@@ -164,12 +166,21 @@ export async function signOut(): Promise<void> {
 }
 
 /** Cambia la password dell'utente collegato (es. dopo la password provvisoria). */
+/** Regola minima per le password scelte dalle persone: null se va bene. */
+export function passwordRule(password: string): string | null {
+  if (password.length < 10) return 'La password deve avere almeno 10 caratteri.';
+  if (!/[a-zA-Z]/.test(password) || !/\d/.test(password)) return 'La password deve contenere lettere e numeri.';
+  return null;
+}
+
 export async function changePassword(password: string): Promise<string | null> {
   if (!supabase) return 'Collegamento a Supabase non configurato.';
-  if (password.length < 8) return 'La password deve avere almeno 8 caratteri.';
+  const rule = passwordRule(password);
+  if (rule) return rule;
   try {
     const { error } = await supabase.auth.updateUser({ password });
-    return error ? italian(error.message) : null;
+    if (error) return /different from the old/i.test(error.message) ? 'La nuova password deve essere diversa da quella provvisoria.' : italian(error.message);
+    return null;
   } catch (e) {
     return italian(String(e));
   }

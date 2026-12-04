@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, SECTIONS, classOfKid, cloudConfigured, firstName, subscribeTables, supabase, useClasses, useClassesCloud, useCloud } from '@nestin/shared';
+import { BrandMark, DEMO_NESTAPP_VISIBLE, SECTIONS, classOfKid, cloudConfigured, firstName, loadVisibility, subscribeTables, supabase, useClasses, useClassesCloud, useCloud } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -14,16 +14,37 @@ import { NotifyPrompt } from './NotifyPrompt';
 import { syncPush } from './push';
 
 /**
- * Sezioni dell'app genitori. Per ora è visibile SOLO "Colloqui": le altre sono pronte ma nascoste.
- * Per riattivarne una basta mettere `visible: true`.
+ * Sezioni dell'app genitori. Quali si vedono lo decide l'Amministratore in NestIN (pagina Sezioni,
+ * tabella section_visibility su Supabase); il database applica la stessa scelta ai dati.
+ * Alla partenza è visibile solo "Colloqui".
  */
 const SECTIONS_APP = [
-  { to: '/', label: 'Colloqui', element: <Colloqui />, visible: true, module: 'colloqui' },
-  { to: '/oggi', label: 'Oggi', element: <Oggi />, visible: false, module: 'diario' },
-  { to: '/menu', label: 'Menù', element: <Menu />, visible: false, module: 'pasti' },
-  { to: '/avvisi', label: 'Avvisi', element: <Avvisi />, visible: false, module: 'comunicazioni' },
-  { to: '/rette', label: 'Rette', element: <Rette />, visible: false, module: 'rette' }
+  { key: 'colloqui', to: '/', label: 'Colloqui', element: <Colloqui />, module: 'colloqui' },
+  { key: 'oggi', to: '/oggi', label: 'Oggi', element: <Oggi />, module: 'diario' },
+  { key: 'menu', to: '/menu', label: 'Menù', element: <Menu />, module: 'pasti' },
+  { key: 'avvisi', to: '/avvisi', label: 'Avvisi', element: <Avvisi />, module: 'comunicazioni' },
+  { key: 'rette', to: '/rette', label: 'Rette', element: <Rette />, module: 'rette' }
 ];
+
+/** Sezioni nascoste dall'Amministratore (in demo: tutte tranne Colloqui). */
+function useHidden(): Set<string> {
+  const cloud = useCloud();
+  const demoHidden = new Set(Object.entries(DEMO_NESTAPP_VISIBLE).filter(([, v]) => !v).map(([k]) => k));
+  const [hidden, setHidden] = useState<Set<string>>(demoHidden);
+  useEffect(() => {
+    if (cloud.role !== 'family' || !supabase) { setHidden(demoHidden); return; }
+    let alive = true;
+    const load = async () => {
+      const v = await loadVisibility();
+      if (alive && v) setHidden(new Set(Object.entries({ ...DEMO_NESTAPP_VISIBLE, ...v.nestapp }).filter(([, on]) => !on).map(([k]) => k)));
+    };
+    void load();
+    const stop = subscribeTables('visibility', ['section_visibility'], () => void load());
+    return () => { alive = false; stop(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloud.role, cloud.userId]);
+  return hidden;
+}
 
 /** Moduli spenti dal superuser in NestIN: spariscono anche qui. */
 function useModulesOff(): Set<string> {
@@ -69,7 +90,8 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
   const cls = useClasses();
   const myClass = classOfKid(cls, child.id);
   const off = useModulesOff();
-  const shown = SECTIONS_APP.filter((s) => s.visible && !off.has(s.module));
+  const hidden = useHidden();
+  const shown = SECTIONS_APP.filter((s) => !hidden.has(s.key) && !off.has(s.module));
   const tabs = shown;
   const visibleTo = new Set(tabs.map((t) => t.to));
   return (

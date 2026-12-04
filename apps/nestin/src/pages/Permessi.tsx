@@ -9,7 +9,7 @@ const ROLES: Role[] = ['segreteria', 'maestra'];
  * Si salva su Supabase e vale anche nel database (le regole RLS leggono gli stessi permessi).
  */
 export function Permessi() {
-  const { perms, modules, live, setPerm } = usePerms();
+  const { perms, modules, visible, live, setPerm } = usePerms();
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -41,12 +41,13 @@ export function Permessi() {
             </thead>
             <tbody>
               {CONFIGURABLE.map((s) => {
-                const off = s.module && modules[s.key] === false;
+                const hidden = visible.nestin[s.key] === false;
+                const off = (s.module && modules[s.key] === false) || hidden;
                 return (
                   <tr key={s.key} style={{ borderTop: '1px solid var(--line)', opacity: off ? 0.55 : 1 }}>
                     <td style={{ padding: '10px 8px 10px 0' }}>
                       <strong>{s.label}</strong>
-                      {off && <div className="small muted">Modulo spento dal superuser</div>}
+                      {off && <div className="small muted">{hidden ? 'Sezione nascosta (vedi Sezioni)' : 'Modulo spento dal superuser'}</div>}
                     </td>
                     {ROLES.map((r) => (
                       <td key={r} style={{ padding: 8, textAlign: 'center' }}>

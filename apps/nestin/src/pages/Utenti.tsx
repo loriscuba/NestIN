@@ -57,7 +57,7 @@ function UserAdmin({ myId }: { myId: string }) {
         <div className="card sun" role="status">
           <strong>Password provvisoria per {secret.who}</strong>
           <div style={{ fontFamily: 'monospace', fontSize: 20, letterSpacing: 1 }}>{secret.password}</div>
-          <div className="muted">Comunicala alla persona: dopo il primo accesso può cambiarla da ☁ → Cambia password. Non verrà mostrata di nuovo.</div>
+          <div className="muted">Comunicala alla persona: al primo accesso dovrà sceglierne una sua, senza la quale non entra. Non verrà mostrata di nuovo.</div>
           <div><button className="btn outline" onClick={() => setSecret(null)}>Fatto</button></div>
         </div>
       )}
@@ -98,7 +98,8 @@ function UserAdmin({ myId }: { myId: string }) {
                           <option value="teacher">{STAFF_ROLE_LABEL.teacher}</option>
                         </select>
                       </td>
-                      <td style={{ padding: '10px 8px' }}><span className={`badge ${u.active ? 'ok' : 'bad'}`}>{u.active ? 'Attivo' : 'Disattivato'}</span></td>
+                      <td style={{ padding: '10px 8px' }}><span className={`badge ${u.active ? 'ok' : 'bad'}`}>{u.active ? 'Attivo' : 'Disattivato'}</span>
+                        {u.active && u.must_change_password && <div className="small muted" style={{ marginTop: 4 }}>Password provvisoria da cambiare</div>}</td>
                       <td style={{ padding: '10px 0 10px 8px' }}>
                         <div className="row wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
                           <button className="btn ghost" disabled={!!busy || !u.active || locked}
@@ -144,7 +145,7 @@ function UserAdmin({ myId }: { myId: string }) {
           </label>
           <button className="btn primary" disabled={!!busy}>{busy === 'create' ? 'Creo…' : 'Crea utente'}</button>
         </div>
-        <div className="muted small">Viene generata una password provvisoria da comunicare alla persona. Si accede con l’email o con il nome utente.</div>
+        <div className="muted small">Viene generata una password provvisoria da comunicare alla persona, che la cambia obbligatoriamente al primo accesso. Si accede con l’email o con il nome utente.</div>
       </form>
     </>
   );

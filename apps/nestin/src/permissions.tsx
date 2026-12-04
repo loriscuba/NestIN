@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { subscribeTables, supabase, useCloud } from '@nestin/shared';
+import { DEMO_NESTAPP_VISIBLE, loadVisibility, saveVisibility, subscribeTables, supabase, useCloud, type VisibilityApp, type VisibilityMap } from '@nestin/shared';
 import type { Role } from './store';
 
 /**
@@ -10,7 +10,9 @@ import type { Role } from './store';
  *   con private.can): nascondere il menu non basta.
  * - Moduli: solo il superuser li accende o spegne (pagina Moduli, tabella app_modules).
  *   Un modulo spento sparisce per tutti, Amministratori compresi.
- * - Utenti e Permessi sono sempre e solo dell'Amministratore; Moduli solo del superuser.
+ * - Sezioni: l'Amministratore mostra o nasconde le sezioni per TUTTI i ruoli, in NestIN e in NestApp
+ *   (pagina Sezioni, tabella section_visibility). Nascosta = niente menu, niente indirizzo, niente dati.
+ * - Utenti, Permessi e Sezioni sono sempre e solo dell'Amministratore; Moduli solo del superuser.
  *
  * Internamente 'segreteria' = Amministratore e 'maestra' = Insegnante.
  */
@@ -20,7 +22,7 @@ export const DB_ROLE: Record<Role, 'admin' | 'teacher'> = { segreteria: 'admin',
 
 export type SectionKey =
   | 'panoramica' | 'presenze' | 'diario' | 'bambini' | 'comunicazioni' | 'agenda' | 'colloqui' | 'pasti'
-  | 'rette' | 'corsi' | 'fatturazione' | 'economico' | 'classi' | 'impostazioni' | 'utenti' | 'permessi' | 'moduli';
+  | 'rette' | 'corsi' | 'fatturazione' | 'economico' | 'classi' | 'impostazioni' | 'utenti' | 'permessi' | 'sezioni' | 'moduli';
 
 export interface Section {
   key: SectionKey;
@@ -54,6 +56,7 @@ export const SECTIONS_MAP: Section[] = [
   { key: 'classi', path: '/classi', label: 'Classi', title: 'Classi e maestre', roles: ADMIN, module: true, why: 'Composizione delle classi e maestre associate.' },
   { key: 'impostazioni', path: '/impostazioni', label: 'Impostazioni', title: 'Impostazioni', roles: ADMIN, module: true, why: 'Regole generali della scuola, es. maestre per classe o per bambino.' },
   { key: 'utenti', path: '/utenti', label: 'Utenti', title: 'Utenti e ruoli', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore crea, modifica e disattiva gli account.' },
+  { key: 'sezioni', path: '/sezioni', label: 'Sezioni', title: 'Sezioni visibili', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore mostra o nasconde le sezioni, per tutti, nel gestionale e nell’app famiglie.' },
   { key: 'permessi', path: '/permessi', label: 'Permessi', title: 'Permessi per ruolo', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore sceglie quali sezioni vede ciascun ruolo.' },
   { key: 'moduli', path: '/moduli', label: 'Moduli', title: 'Moduli dell’applicazione', roles: [], locked: 'superuser', why: 'Solo il superuser accende o spegne i moduli, per tutti.' }
 ];
@@ -67,17 +70,22 @@ const DEFAULT_PERMS: Perms = {
   maestra: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, s.roles.includes('maestra')]))
 };
 const DEFAULT_MODULES: Record<string, boolean> = Object.fromEntries(MODULES.map((m) => [m.key, true]));
+/** Demo senza server: in NestIN tutto visibile, in NestApp solo Colloqui. */
+const DEFAULT_VISIBLE: VisibilityMap = { nestin: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, true])), nestapp: { ...DEMO_NESTAPP_VISIBLE } };
 
 interface PermsCtx {
   /** Permessi caricati da Supabase (false nella demo senza server: valgono i predefiniti, in memoria) */
   live: boolean;
   perms: Perms;
   modules: Record<string, boolean>;
+  /** Sezioni visibili (scelte dall'Amministratore), per NestIN e NestApp */
+  visible: VisibilityMap;
   superuser: boolean;
   /** Il ruolo indicato vede la sezione? (modulo acceso + permesso del ruolo, o sezione riservata) */
   canRole: (role: Role, key: SectionKey) => boolean;
   setPerm: (role: Role, key: SectionKey, allowed: boolean) => Promise<string | null>;
   setModule: (key: SectionKey, enabled: boolean) => Promise<string | null>;
+  setVisible: (app: VisibilityApp, key: string, visible: boolean) => Promise<string | null>;
 }
 
 const Ctx = createContext<PermsCtx | null>(null);
@@ -94,14 +102,16 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   const superuser = live && cloud.superuser === true;
   const [perms, setPerms] = useState<Perms>(DEFAULT_PERMS);
   const [modules, setModules] = useState<Record<string, boolean>>(DEFAULT_MODULES);
+  const [visible, setVis] = useState<VisibilityMap>(DEFAULT_VISIBLE);
 
   useEffect(() => {
-    if (!live) { setPerms(DEFAULT_PERMS); setModules(DEFAULT_MODULES); return; }
+    if (!live) { setPerms(DEFAULT_PERMS); setModules(DEFAULT_MODULES); setVis(DEFAULT_VISIBLE); return; }
     let alive = true;
     const load = async () => {
-      const [p, m] = await Promise.all([
+      const [p, m, v] = await Promise.all([
         supabase!.from('role_permissions').select('role, section, allowed'),
-        supabase!.from('app_modules').select('key, enabled')
+        supabase!.from('app_modules').select('key, enabled'),
+        loadVisibility()
       ]);
       if (!alive) return;
       if (!p.error) {
@@ -109,10 +119,11 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
         for (const r of p.data) next[r.role === 'admin' ? 'segreteria' : 'maestra'][r.section] = r.allowed;
         setPerms(next);
       }
+      if (v) setVis({ nestin: { ...DEFAULT_VISIBLE.nestin, ...v.nestin }, nestapp: { ...DEFAULT_VISIBLE.nestapp, ...v.nestapp } });
       if (!m.error) setModules({ ...DEFAULT_MODULES, ...Object.fromEntries(m.data.map((r) => [r.key, r.enabled])) });
     };
     void load();
-    const off = subscribeTables('perms', ['role_permissions', 'app_modules'], () => void load());
+    const off = subscribeTables('perms', ['role_permissions', 'app_modules', 'section_visibility'], () => void load());
     return () => { alive = false; off(); };
   }, [live, cloud.userId]);
 
@@ -123,10 +134,11 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
       if (s.locked === 'superuser') return superuser;
       if (s.locked === 'admin') return role === 'segreteria';
       if (s.module && modules[key] === false) return false;
+      if (visible.nestin[key] === false) return false;
       return perms[role]?.[key] === true;
     };
     return {
-      live, perms, modules, superuser, canRole,
+      live, perms, modules, visible, superuser, canRole,
       setPerm: async (role, key, allowed) => {
         setPerms((p) => ({ ...p, [role]: { ...p[role], [key]: allowed } }));
         if (!live) return null;
@@ -142,9 +154,17 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
           .update({ enabled, updated_at: new Date().toISOString(), updated_by: cloud.userId }).eq('key', key);
         if (error) { setModules((m) => ({ ...m, [key]: !enabled })); return 'Non sono riuscito a salvare il modulo.'; }
         return null;
+      },
+      setVisible: async (app, key, on) => {
+        const flip = (val: boolean) => setVis((v) => ({ ...v, [app]: { ...v[app], [key]: val } }));
+        flip(on);
+        if (!live) return null;
+        const err = await saveVisibility(app, key, on, cloud.userId);
+        if (err) flip(!on);
+        return err;
       }
     };
-  }, [live, perms, modules, superuser, cloud.userId]);
+  }, [live, perms, modules, visible, superuser, cloud.userId]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
