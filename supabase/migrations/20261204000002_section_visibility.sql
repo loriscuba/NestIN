@@ -96,3 +96,40 @@ alter policy "meeting_slots: la famiglia vede i propri" on public.meeting_slots
   using ((select private.visible('nestapp', 'colloqui')) and (
     booking_kid_id in (select private.my_kid_ids())
     or exists (select 1 from private.my_kid_ids() k(id) where private.slot_visible_to(meeting_slots.*, k.id))));
+
+-- Prenotare e annullare passa da queste funzioni: anche qui serve la sezione Colloqui visibile.
+create or replace function public.book_meeting(p_slot bigint, p_kid integer, p_note text default null, p_from bigint default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare s public.meeting_slots;
+begin
+  if not private.visible('nestapp', 'colloqui') then raise exception 'Sezione Colloqui non attiva'; end if;
+  if p_kid not in (select private.my_kid_ids()) then raise exception 'Bambino non della tua famiglia'; end if;
+  select * into s from public.meeting_slots where id = p_slot for update;
+  if not found then raise exception 'Orario non trovato'; end if;
+  if not private.slot_visible_to(s, p_kid) then raise exception 'Orario non disponibile'; end if;
+  if s.booking_kid_id is not null and s.booking_status <> 'rifiutato' then raise exception 'Orario già prenotato'; end if;
+  if s.date - private.today_rome() < 2 then raise exception 'Si prenota almeno 2 giorni prima'; end if;
+  if p_from is not null then
+    update public.meeting_slots set booking_kid_id = null, booking_status = null, booking_note = null, booked_at = null, reminder_sent_at = null
+      where id = p_from and booking_kid_id = p_kid and date - private.today_rome() >= 2;
+  end if;
+  update public.meeting_slots set booking_kid_id = p_kid, booking_status = 'attesa',
+    booking_note = nullif(left(trim(p_note), 300), ''), booked_at = now(), reminder_sent_at = null
+    where id = p_slot;
+end $$;
+-- Genitore: annulla la prenotazione del proprio figlio (fino a 2 giorni prima).
+create or replace function public.cancel_meeting(p_slot bigint)
+returns void language plpgsql security definer set search_path = '' as $$
+declare s public.meeting_slots;
+begin
+  if not private.visible('nestapp', 'colloqui') then raise exception 'Sezione Colloqui non attiva'; end if;
+  select * into s from public.meeting_slots where id = p_slot for update;
+  if not found or s.booking_kid_id is null or s.booking_kid_id not in (select private.my_kid_ids()) then
+    raise exception 'Prenotazione non trovata';
+  end if;
+  if s.booking_status <> 'rifiutato' and s.date - private.today_rome() < 2 then
+    raise exception 'Mancano meno di 2 giorni: contatta la scuola';
+  end if;
+  update public.meeting_slots set booking_kid_id = null, booking_status = null, booking_note = null, booked_at = null, reminder_sent_at = null
+    where id = p_slot;
+end $$;

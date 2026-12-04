@@ -40,8 +40,9 @@ Deno.serve(async (req) => {
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data: who } = await db.auth.getUser(token);
   if (!who?.user) return fail('Accesso richiesto.', 401);
-  const me = await db.from('staff').select('role, active').eq('user_id', who.user.id).maybeSingle();
+  const me = await db.from('staff').select('role, active, must_change_password').eq('user_id', who.user.id).maybeSingle();
   if (me.data?.role !== 'admin' || !me.data.active) return fail('Solo un Amministratore può gestire i codici delle famiglie.', 403);
+  if (me.data.must_change_password) return fail('Prima cambia la tua password provvisoria.', 403);
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return fail('Richiesta non valida.'); }
