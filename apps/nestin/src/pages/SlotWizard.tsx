@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  meetingsToday, SECTIONS, classesOfTeacher, fmtDate, kidsOfTeacher, overlaps, planSlots,
+  meetingsToday, SECTIONS, SECTION_IDS, classesOfTeacher, fmtDate, kidsOfTeacher, overlaps, planSlots,
   type ClassesState, type Kid, type MeetingSlot, type SlotDraft
 } from '@nestin/shared';
 
@@ -143,7 +143,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const targetClass = tgt.startsWith('class:') ? cls.classes.find((c) => c.id === Number(tgt.slice(6))) : undefined;
   const targetKids = targetClass ? targetClass.kidIds : myKids;
   const firstKid = kids.find((k) => targetKids.includes(k.id));
-  const sec = targetClass?.sec ?? firstKid?.sec ?? 'farm';
+  const sec = targetClass?.sec ?? firstKid?.sec ?? SECTION_IDS[0];
   /** Regola: uno slot per bambino. Si usano i primi orari liberi, in ordine di giorno e ora. */
   const fresh = free.slice(0, targetKids.length);
   const unused = free.length - fresh.length;

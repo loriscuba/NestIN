@@ -12,3 +12,4 @@ export * from './classes';
 export { LoginScreen, ChangePasswordScreen, isDemoMode, leaveDemoMode } from './LoginScreen';
 export * from './prefs';
 export * from './visibility';
+export * from './sections';

@@ -1,4 +1,4 @@
-import type { Course, DiaryEntry, DiaryFlags, Kid, MenuDay, Notice, PayStatus, Payer, SchoolBilling, SectionId } from './types';
+import type { Course, DiaryEntry, DiaryFlags, Kid, MenuDay, Notice, PayStatus, Payer, SchoolBilling, SchoolSection, SectionId } from './types';
 
 /** Tutti i dati di questo file sono inventati: nessun DB, nessuna persona reale. */
 export const SCHOOL = {
@@ -10,12 +10,22 @@ export const SCHOOL = {
 export const DEMO_DATE = 'Venerdì 2 ottobre 2026';
 export const DEMO_DATE_SHORT = '2 ott';
 
-export const SECTIONS: Record<SectionId, { name: string; tag: string; desc: string; capacity: number; educatrici: number; retta: number }> = {
-  farm: { name: 'Farm', tag: 'Sezione primavera', desc: 'Bambini sotto i 3 anni', capacity: 6, educatrici: 2, retta: 420 },
-  jungle: { name: 'Jungle', tag: '3 anni', desc: "Scuola dell'infanzia", capacity: 7, educatrici: 1, retta: 380 },
-  ocean: { name: 'Ocean', tag: '4-6 anni', desc: "Scuola dell'infanzia", capacity: 6, educatrici: 1, retta: 380 }
-};
-export const SECTION_IDS: SectionId[] = ['farm', 'jungle', 'ocean'];
+/** Sezioni della scuola di partenza (demo senza server e primo avvio). Le vere stanno su Supabase (school_sections). */
+export const DEFAULT_SECTIONS: SchoolSection[] = [
+  { id: 'farm', name: 'Farm', tag: 'Sezione primavera', desc: 'Bambini sotto i 3 anni', capacity: 6, educatrici: 2, retta: 420, color: '#e0a21a' },
+  { id: 'jungle', name: 'Jungle', tag: '3 anni', desc: "Scuola dell'infanzia", capacity: 7, educatrici: 1, retta: 380, color: '#2e8b63' },
+  { id: 'ocean', name: 'Ocean', tag: '4-6 anni', desc: "Scuola dell'infanzia", capacity: 6, educatrici: 1, retta: 380, color: '#2a7bbf' }
+];
+const SECTION_STORE: Record<string, SchoolSection> = Object.fromEntries(DEFAULT_SECTIONS.map((s) => [s.id, s]));
+/**
+ * Sezioni della scuola per id. Si aggiornano da sole quando l'Amministratore le cambia
+ * (vedi sections.ts). Un id sconosciuto (es. sezione appena tolta) restituisce un segnaposto, mai undefined.
+ */
+export const SECTIONS: Record<SectionId, SchoolSection> = new Proxy(SECTION_STORE, {
+  get: (t, p) => (typeof p === 'string' && !(p in t) ? { id: p, name: p, tag: '', desc: '', capacity: 0, educatrici: 0, retta: 0, color: '#8a94a6' } : Reflect.get(t, p))
+});
+/** Id delle sezioni nell'ordine scelto dall'Amministratore. */
+export const SECTION_IDS: SectionId[] = DEFAULT_SECTIONS.map((s) => s.id);
 
 export const INITIAL_KIDS: Kid[] = [
   { id: 1, sec: 'farm', name: 'Sofia Ricci', eta: '2 anni', nota: 'Nessuna nota', contatto: 'Mamma · 340 000 0001', delega: 'Nonna Maria', present: true, ingresso: '07:50' },
@@ -46,7 +56,7 @@ export const INITIAL_ABSENCES_MON: Record<number, boolean> = { 4: true, 9: true 
 export const INITIAL_NOTICES: Notice[] = [
   { id: 1, title: 'Colloqui di ottobre', target: 'Tutti', date: '1 ott', body: "Sono aperte le prenotazioni per i colloqui con le insegnanti. Scegli lo slot dall'app: ti arriverà una conferma.", action: 'Prenota uno slot', doneLabel: 'Slot prenotato', fresh: true },
   { id: 2, title: 'Giornata al maneggio', target: 'Tutti', date: '29 set', body: 'I bambini passeranno una giornata al maneggio a conoscere i cavalli. Serve il modulo di autorizzazione firmato entro il 9 ottobre.', action: 'Autorizzo la partecipazione', doneLabel: 'Autorizzazione inviata' },
-  { id: 3, title: 'Laboratorio di cucina', target: 'Ocean', date: '25 set', body: 'Mercoledì prepariamo i biscotti: portate un grembiulino da casa.' },
+  { id: 3, title: 'Laboratorio di cucina', target: 'ocean', date: '25 set', body: 'Mercoledì prepariamo i biscotti: portate un grembiulino da casa.' },
   { id: 4, title: 'Retta di ottobre', target: 'Tutti', date: '24 set', body: 'La retta di ottobre scade il 10 ottobre. Trovi importo e avviso di pagamento nella sezione Rette.' }
 ];
 

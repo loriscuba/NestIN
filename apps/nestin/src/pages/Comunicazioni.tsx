@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { targetClass, type NoticeTarget } from '@nestin/shared';
+import { SECTION_IDS, targetClass, targetLabel, type NoticeTarget } from '@nestin/shared';
 import { useStore } from '../store';
-
-const TARGETS: NoticeTarget[] = ['Tutti', 'Farm', 'Jungle', 'Ocean'];
 
 export function Comunicazioni() {
   const { notices, sendNotice } = useStore();
@@ -26,7 +24,7 @@ export function Comunicazioni() {
           <h2>Nuova comunicazione</h2>
           <div className="label">A chi</div>
           <div className="row wrap" style={{ gap: 8 }}>
-            {TARGETS.map((t) => <button key={t} className={`chip${target === t ? ' on' : ''}`} onClick={() => setTarget(t)}>{t}</button>)}
+            {(['Tutti', ...SECTION_IDS] as NoticeTarget[]).map((t) => <button key={t} className={`chip${target === t ? ' on' : ''}`} onClick={() => setTarget(t)}>{targetLabel(t)}</button>)}
           </div>
           <label className="label" htmlFor="titolo">Titolo</label>
           <input id="titolo" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Es. Festa di Natale" />
@@ -42,7 +40,7 @@ export function Comunicazioni() {
         <div key={m.id} className="card" style={{ padding: '20px 24px', gap: 6 }}>
           <div className="row wrap" style={{ gap: 10 }}>
             <span className="big" style={{ fontSize: 20 }}>{m.title}</span>
-            <span className={`badge ${targetClass(m.target)}`}>{m.target}</span>
+            <span className={`badge ${targetClass(m.target)}`}>{targetLabel(m.target)}</span>
             {m.fresh && <span className="badge navy">Appena inviata</span>}
             <span className="muted small" style={{ marginLeft: 'auto' }}>{m.date}</span>
           </div>
