@@ -14,7 +14,7 @@ Piattaforma per la gestione di Asili Nido e Scuole Materne, divisa in due applic
 > - il **gestore** (NestIN) legge e salva su Supabase fatture, listino corsi, iscrizioni e dati di fatturazione;
 > - la **famiglia** (NestApp) vede solo le proprie fatture, da qualsiasi dispositivo e in tempo reale.
 > Se Supabase non risponde si torna ai dati del browser. Dettagli e regole di accesso in [`supabase/README.md`](supabase/README.md).
-> Cliente di riferimento per la demo: Asilo G.B. Vadone, Quiliano (SV).
+> Cliente di riferimento per la demo: Pingu's English, Quiliano (SV).
 
 ## Demo online
 
@@ -70,8 +70,8 @@ Quando arriverà il database, i `store.tsx` sono l'unico punto da sostituire con
 
 ## Logo
 
-Il logo ufficiale della scuola è in `packages/shared/src/logo.png` ed è usato da `<BrandMark />` in entrambe le app.
-Favicon e icone (`apps/*/public/*.png`, manifest di NestApp) sono generate dallo stesso logo.
+Il logo della scuola (Pingu's English) è in `packages/shared/src/logo.png` ed è usato da `<BrandMark />` in entrambe le app.
+Favicon e icone (`apps/*/public/*.png`, manifest di NestApp) sono generate dallo stesso logo rotondo.
 
 ## Identità grafica
 

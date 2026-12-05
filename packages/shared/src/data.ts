@@ -2,8 +2,8 @@ import type { Course, DiaryEntry, DiaryFlags, Kid, MenuDay, Notice, PayStatus, P
 
 /** Tutti i dati di questo file sono inventati: nessun DB, nessuna persona reale. */
 export const SCHOOL = {
-  name: 'Asilo infantile G.B. Vadone',
-  short: 'Asilo G.B. Vadone',
+  name: "Pingu's English",
+  short: "Pingu's English",
   city: 'Quiliano (SV)'
 };
 

@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "NestApp – Asilo G.B. Vadone",
+  "name": "NestApp – Pingu's English",
   "short_name": "NestApp",
-  "description": "L'app per i genitori dell'Asilo G.B. Vadone: prenota il colloquio con la maestra e ricevi il promemoria.",
+  "description": "L'app per i genitori di Pingu's English: prenota il colloquio con la maestra e ricevi il promemoria.",
   "lang": "it",
   "dir": "ltr",
   "start_url": "./#/",
