@@ -1,10 +1,48 @@
 import type { Course, DiaryEntry, DiaryFlags, Kid, MenuDay, Notice, PayStatus, Payer, SchoolBilling, SectionId } from './types';
 
-/** Tutti i dati di questo file sono inventati: nessun DB, nessuna persona reale. */
+/**
+ * Dati pubblici della scuola, presi dal sito https://www.pingusenglish.it/asili-bilingue/savona/
+ * (pagine Home, Kindergarten, Learning Centre, Contatti, lette il 5 dicembre 2026).
+ * Bambini, famiglie, rette, menù e intestatari più sotto restano inventati.
+ */
 export const SCHOOL = {
-  name: "Pingu's English",
+  name: "Pingu's English Savona",
   short: "Pingu's English",
-  city: 'Savona (SV)'
+  city: 'Savona (SV)',
+  phone: '349 686 6329',
+  web: 'https://www.pingusenglish.it/asili-bilingue/savona/',
+  social: {
+    facebook: 'https://www.facebook.com/PingusEnglishSavona/',
+    instagram: 'https://www.instagram.com/pingusenglishsavona/'
+  },
+  sedi: [
+    {
+      name: "Pingu's English International Kindergarten",
+      address: 'Via Asilo 1, Quiliano (SV)',
+      note: "In collaborazione con e presso la Scuola dell'Infanzia Asilo G.B. Vadone. Inaugurato il 5 settembre 2022.",
+      what: 'Bambini dai 2 ai 6 anni, inglese tutto il giorno, dal lunedì al venerdì, 7:30–16:30, da settembre a giugno.'
+    },
+    {
+      name: 'Learning Centre',
+      address: 'Piazza Simone Weil 46R, Savona',
+      note: 'Presso il Centro Polifunzionale “Le Officine”.',
+      what: 'Corsi pomeridiani e laboratori in inglese dai 0 ai 14 anni, classi di massimo 7 bambini.'
+    }
+  ],
+  servizi: [
+    'Asilo su due piani con giardino per attività all’aperto tutto l’anno',
+    'Cuoca interna',
+    'Nanna dopo pranzo per i più piccoli, relax time per i più grandi',
+    'Orto e vivaio in asilo'
+  ],
+  progetti: [
+    'Ceramica e lettura', 'Vivaio in asilo', 'Api e miele', 'Educazione stradale e Pompieropoli',
+    'Laboratori con nonni e genitori', 'Friday Cooking Lab', 'Uscite sul territorio'
+  ],
+  calendario: [
+    'Anno scolastico 2026/27: si riparte il 14 settembre 2026',
+    'English Summer School: dal 15 giugno all’11 settembre'
+  ]
 };
 
 export const DEMO_DATE = 'Venerdì 2 ottobre 2026';
@@ -58,12 +96,15 @@ export const MENU_WEEK: MenuDay[] = [
   { name: 'Venerdì', primo: 'Pasta al pomodoro', secondo: 'Polpette di carne', contorno: 'Zucchine' }
 ];
 
+/** La routine del Kindergarten com'è descritta sul sito (orari solo dove il sito li dà). */
 export const SCHEDULE = [
-  { when: '7:30 – 9:00', what: 'Ingresso e accoglienza' },
-  { when: 'Mattina', what: 'Inglese, laboratori e orto didattico' },
-  { when: 'Pranzo', what: 'Cucina interna, pasti cucinati al momento' },
-  { when: 'Pomeriggio', what: 'Riposo e giochi in giardino' },
-  { when: '15:45 – 16:30', what: 'Uscita' }
+  { when: 'Dalle 7:30', what: 'Accoglienza' },
+  { when: 'Mattina', what: 'Circle time e attività didattiche in inglese' },
+  { when: 'Metà mattina', what: 'Snack time' },
+  { when: '12:00', what: 'Pranzo preparato dalla cuoca interna' },
+  { when: 'Dopo pranzo', what: 'Nanna per i più piccoli, relax time per i più grandi' },
+  { when: 'Pomeriggio', what: 'Attività didattiche, giardino e orto, snack time' },
+  { when: '16:30', what: 'Uscita' }
 ];
 
 /** Diario della giornata di Sofia (visto dai genitori, scritto dalle maestre). */
@@ -91,12 +132,15 @@ export const DEMO_CHILD_ID = 1;
 export const MEAL_COST_DEFAULT = '4,50';
 export const COSTI_DEFAULT = { personale: '3600', cucina: '900', altri: '800' };
 
-/** Listino corsi di esempio: prezzo = canone mensile, hours = ore a settimana. */
+/**
+ * Listino corsi: nomi e descrizioni dal sito (Learning Centre). Il sito non pubblica
+ * prezzi né ore settimanali: restano a 0 finché la segreteria non li inserisce in Corsi.
+ */
 export const INITIAL_COURSES: Course[] = [
-  { id: 1, name: 'Corso di Inglese', price: 40, hours: 2, desc: 'Martedì e giovedì, 10:00–11:00' },
-  { id: 2, name: 'Musica', price: 30, hours: 1, desc: 'Mercoledì, 10:30–11:30' },
-  { id: 3, name: 'Piscina', price: 45, hours: 1, desc: 'Venerdì mattina, con accompagnamento' },
-  { id: 4, name: 'Maneggio', price: 50, hours: 1.5, desc: 'Lunedì pomeriggio, dai 4 anni' }
+  { id: 1, name: "Pingu's English Courses", price: 0, hours: 0, desc: 'Learning Centre, 0–14 anni, classi di massimo 7 bambini' },
+  { id: 2, name: 'Cambridge Courses', price: 0, hours: 0, desc: 'Preparazione ai test Cambridge Young Learners: Pre A1 Starters, A1 Movers, A2 Flyers' },
+  { id: 3, name: 'Laboratori a tema in inglese', price: 0, hours: 0, desc: 'Laboratori esclusivamente in inglese, anche di riciclo creativo' },
+  { id: 4, name: 'English Summer School', price: 0, hours: 0, desc: 'Dal 15 giugno all’11 settembre, tutta in inglese' }
 ];
 
 /** Corsi assegnati a ogni bambino (id bambino → id corsi). */
