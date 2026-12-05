@@ -24,9 +24,10 @@ export interface ClassesState { mode: AssignMode; classes: SchoolClass[]; links:
 
 /** Maestre di esempio per la demo senza accesso (nomi inventati). */
 export const DEMO_TEACHERS: Teacher[] = [
-  { id: 'demo-anna', name: 'Maestra Anna' },
-  { id: 'demo-bea', name: 'Maestra Beatrice' },
-  { id: 'demo-carla', name: 'Maestra Carla' }
+  // Nomi delle teachers pubblicati sul sito della scuola; l'abbinamento alle classi è solo per la demo.
+  { id: 'demo-bea', name: 'Teacher Bea' },
+  { id: 'demo-chiara', name: 'Teacher Chiara' },
+  { id: 'demo-beatrice', name: 'Teacher Beatrice' }
 ];
 
 const INITIAL: ClassesState = {
@@ -35,9 +36,9 @@ const INITIAL: ClassesState = {
     id: i + 1, name: SECTIONS[sec].name, sec, kidIds: INITIAL_KIDS.filter((k) => k.sec === sec).map((k) => k.id)
   })),
   links: [
-    { teacherId: 'demo-anna', classId: 1 },
-    { teacherId: 'demo-bea', classId: 2 },
-    { teacherId: 'demo-carla', classId: 3 }
+    { teacherId: 'demo-bea', classId: 1 },
+    { teacherId: 'demo-chiara', classId: 2 },
+    { teacherId: 'demo-beatrice', classId: 3 }
   ]
 };
 

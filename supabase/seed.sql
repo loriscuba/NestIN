@@ -36,10 +36,10 @@ insert into public.kids (id, family_id, sec, name, info) values
   (15, 15, 'ocean', 'Chiara Moretti', '{"id":15,"sec":"ocean","name":"Chiara Moretti","eta":"4 anni","nota":"Nessuna nota","contatto":"Mamma · 340 000 0015","delega":"Nonna Carla","present":true,"ingresso":"08:35"}'::jsonb)
 on conflict (id) do nothing;
 insert into public.courses (id, name, price, hours, descr) values
-  (1, 'Corso di Inglese', 40, 2, 'Martedì e giovedì, 10:00–11:00'),
-  (2, 'Musica', 30, 1, 'Mercoledì, 10:30–11:30'),
-  (3, 'Piscina', 45, 1, 'Venerdì mattina, con accompagnamento'),
-  (4, 'Maneggio', 50, 1.5, 'Lunedì pomeriggio, dai 4 anni')
+  (1, 'Pingu''s English Courses', 0, 0, 'Learning Centre, 0–14 anni, classi di massimo 7 bambini'),
+  (2, 'Cambridge Courses', 0, 0, 'Preparazione ai test Cambridge Young Learners: Pre A1 Starters, A1 Movers, A2 Flyers'),
+  (3, 'Laboratori a tema in inglese', 0, 0, 'Laboratori esclusivamente in inglese, anche di riciclo creativo'),
+  (4, 'English Summer School', 0, 0, 'Dal 15 giugno all’11 settembre, tutta in inglese')
 on conflict (id) do nothing;
 insert into public.enrollments (kid_id, course_id) values
   (1, 2),
