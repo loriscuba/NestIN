@@ -14,7 +14,7 @@ Piattaforma per la gestione di Asili Nido e Scuole Materne, divisa in due applic
 > - il **gestore** (NestIN) legge e salva su Supabase fatture, listino corsi, iscrizioni e dati di fatturazione;
 > - la **famiglia** (NestApp) vede solo le proprie fatture, da qualsiasi dispositivo e in tempo reale.
 > Se Supabase non risponde si torna ai dati del browser. Dettagli e regole di accesso in [`supabase/README.md`](supabase/README.md).
-> Cliente di riferimento per la demo: Pingu's English, Quiliano (SV).
+> Cliente di riferimento per la demo: Pingu's English, Savona (SV).
 
 ## Demo online
 

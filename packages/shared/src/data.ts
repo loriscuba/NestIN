@@ -4,7 +4,7 @@ import type { Course, DiaryEntry, DiaryFlags, Kid, MenuDay, Notice, PayStatus, P
 export const SCHOOL = {
   name: "Pingu's English",
   short: "Pingu's English",
-  city: 'Quiliano (SV)'
+  city: 'Savona (SV)'
 };
 
 export const DEMO_DATE = 'Venerdì 2 ottobre 2026';
