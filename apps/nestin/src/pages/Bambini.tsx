@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { PAY_META, SECTIONS, eur2, initials } from '@nestin/shared';
+import { PAY_META, SECTIONS, SECTION_IDS, eur2, initials } from '@nestin/shared';
 import { Link } from 'react-router-dom';
 import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
-  const { kids, pay, can, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
+  const { kids, pay, can, courses, enrollments, toggleEnroll, replaceEnroll, school, role, moveKid } = useStore();
+  const [moveErr, setMoveErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [selId, setSelId] = useState<number | null>(null);
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
@@ -44,7 +45,17 @@ export function Bambini() {
               <span className={`avatar ${sel.sec}`} style={{ width: 64, height: 64, fontSize: 22 }}>{initials(sel.name)}</span>
               <div>
                 <div className="big" style={{ fontSize: 26 }}>{sel.name}</div>
-                <div className="muted">Sezione {SECTIONS[sel.sec].name} · {sel.eta}</div>
+                {role === 'segreteria' ? (
+                  <label className="muted row" style={{ gap: 8 }}>
+                    Sezione
+                    <select className="input" style={{ width: 'auto', minHeight: 36, padding: '0 10px' }} value={sel.sec}
+                      onChange={(e) => { const sec = e.target.value; void moveKid(sel.id, sec).then(setMoveErr); }}>
+                      {(SECTION_IDS.includes(sel.sec) ? SECTION_IDS : [sel.sec, ...SECTION_IDS]).map((id) => <option key={id} value={id}>{SECTIONS[id].name}</option>)}
+                    </select>
+                    · {sel.eta}
+                  </label>
+                ) : <div className="muted">Sezione {SECTIONS[sel.sec].name} · {sel.eta}</div>}
+                {moveErr && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{moveErr}</div>}
               </div>
             </div>
             <div style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 12 }}><div className="label">Allergie e note</div>{sel.nota}</div>

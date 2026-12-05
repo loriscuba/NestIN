@@ -5,7 +5,7 @@ import {
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { buildInvoices, monthOf, supabase, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
+import { SECTION_IDS, buildInvoices, monthOf, supabase, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
 import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 import { usePerms, type SectionKey } from './permissions';
@@ -64,6 +64,8 @@ interface Store {
   importInvoice: (data: ImportedInvoice) => Promise<{ kid: Kid; courses: Course[]; existing: boolean }>;
   importedKidIds: number[];
   removeImported: (kidId: number) => Promise<void>;
+  /** Solo Amministratore: sposta un bambino in un'altra sezione della scuola. Errore in italiano, oppure null. */
+  moveKid: (kidId: number, sec: Kid['sec']) => Promise<string | null>;
   /** Problema di collegamento con Supabase (null se tutto ok) */
   syncError: string | null;
 }
@@ -268,7 +270,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const same = Object.entries(payers).find(([, p]) => p.cf && p.cf.toUpperCase() === data.payer.cf.toUpperCase());
         const existingKid = same ? kids.find((k) => k.id === Number(same[0])) : undefined;
         const kid: Kid = existingKid ?? {
-          id: Math.max(1000, ...kids.map((k) => k.id)) + 1, sec: 'ocean', name: data.payer.name, eta: '—',
+          id: Math.max(1000, ...kids.map((k) => k.id)) + 1, sec: SECTION_IDS[SECTION_IDS.length - 1], name: data.payer.name, eta: '—',
           nota: '', contatto: data.payer.name, delega: '—', present: false, ingresso: '—', soloCorsi: true, importato: true
         };
         const enr = [...new Set([...(enrollments[kid.id] ?? []), ...courseIds])];
@@ -315,9 +317,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setKids((ks) => ks.filter((k) => k.id !== kidId));
         setEnrollments((e) => { const n = { ...e }; delete n[kidId]; return n; });
       },
+      moveKid: async (kidId, sec) => {
+        const prev = kids.find((k) => k.id === kidId)?.sec;
+        setKids((ks) => ks.map((k) => (k.id === kidId ? { ...k, sec } : k)));
+        if (cloud.role !== 'staff' || !supabase) return null;
+        const { data, error } = await supabase.from('kids').update({ sec }).eq('id', kidId).select('id');
+        if (error || !data?.length) {
+          if (prev) setKids((ks) => ks.map((k) => (k.id === kidId ? { ...k, sec: prev } : k)));
+          return 'Non sono riuscito a spostare il bambino: solo l’Amministratore può farlo.';
+        }
+        await reloadCatalog();
+        return null;
+      },
       syncError: invError ?? catError ?? opsError
     }),
-    [role, canRole, kids, kidsView, att, live, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, catError, opsError, cloudAdmin]
+    [role, canRole, kids, kidsView, att, live, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, catError, opsError, cloudAdmin, cloud.role]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

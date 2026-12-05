@@ -7,7 +7,7 @@ const FLAGS = Object.keys(DIARY_FLAG_LABELS) as (keyof DiaryFlags)[];
 /** Le maestre scrivono qui il diario che le famiglie leggono in NestApp (demo: non è ancora collegato). */
 export function Diario() {
   const { kids, diary, addDiary, diaryFlags, toggleDiaryFlag } = useStore();
-  const [sec, setSec] = useState<SectionId>('farm');
+  const [sec, setSec] = useState<SectionId>(SECTION_IDS[0]);
   const [kidId, setKidId] = useState<number>(1);
   const [q, setQ] = useState('');
   const [text, setText] = useState('');

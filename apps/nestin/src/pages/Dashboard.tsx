@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { MENU_WEEK, SCHEDULE, SECTIONS, SECTION_IDS } from '@nestin/shared';
 import { useStore } from '../store';
 
-const BAR: Record<string, string> = { farm: 'var(--farm)', jungle: 'var(--jungle)', ocean: 'var(--ocean)' };
+const BAR = new Proxy({} as Record<string, string>, { get: (_t, id) => `var(--${String(id)})` });
 
 export function Dashboard() {
   const { kids, pay, absMon, can } = useStore();

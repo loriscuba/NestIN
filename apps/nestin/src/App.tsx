@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
-import { BrandMark, ChangePasswordScreen, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud } from '@nestin/shared';
+import { BrandMark, ChangePasswordScreen, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
 import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
@@ -29,6 +29,8 @@ export function App() {
   const { role, setRole, can, syncError } = useStore();
   const cloud = useCloud();
   useClassesCloud();
+  /** Sezioni della scuola da Supabase: a ogni modifica l'app si ridisegna con i nuovi nomi. */
+  useSchoolSectionsSync(cloud.role === 'staff' ? cloud.userId : null);
   const staffLogged = cloud.role === 'staff';
   const { pathname } = useLocation();
   const visible = ITEMS.filter((i) => can(i.key));

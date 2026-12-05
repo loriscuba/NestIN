@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom';
 import { ASSIGN_MODE_LABEL, SCHOOL, useClasses, type AssignMode } from '@nestin/shared';
+import { SezioniScuola } from './SezioniScuola';
 
 const MODES: { id: AssignMode; desc: string }[] = [
   { id: 'class', desc: 'Ogni maestra segue una o più classi intere. I bambini nuovi di una classe passano subito alle sue maestre.' },
   { id: 'kid', desc: 'Ogni maestra segue dei bambini scelti uno per uno, anche di classi diverse (es. sostegno, corsi, gruppi misti).' }
 ];
 
-/** Impostazioni generali della scuola: scheda della scuola e come si associano le maestre. */
+/** Impostazioni generali della scuola: scheda della scuola, sezioni (nome, posti, retta…) e come si associano le maestre. */
 export function Impostazioni() {
   const c = useClasses();
   return (
@@ -28,6 +29,7 @@ export function Impostazioni() {
         <div className="small"><b>Progetti:</b> {SCHOOL.progetti.join(' · ')}</div>
         <div className="small"><b>Calendario:</b> {SCHOOL.calendario.join(' · ')}</div>
       </div>
+      <SezioniScuola />
       <div className="card">
         <h2>Come si associano le maestre</h2>
         <div className="muted">Decide cosa vede ogni Insegnante e per chi può creare gli slot dei colloqui.</div>

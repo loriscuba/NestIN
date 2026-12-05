@@ -5,7 +5,7 @@ import { useStore } from '../store';
 
 export function Presenze() {
   const loc = useLocation();
-  const [sec, setSec] = useState<SectionId>((loc.state as { sec?: SectionId } | null)?.sec ?? 'farm');
+  const [sec, setSec] = useState<SectionId>((loc.state as { sec?: SectionId } | null)?.sec ?? SECTION_IDS[0]);
   const { kids, togglePresent, allPresent } = useStore();
   const list = kids.filter((k) => k.sec === sec);
   const cols = 'minmax(0,3fr) minmax(0,2fr) minmax(0,2fr) minmax(0,2fr)';

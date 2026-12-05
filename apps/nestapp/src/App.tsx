@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, DEMO_NESTAPP_VISIBLE, SECTIONS, classOfKid, cloudConfigured, firstName, loadVisibility, subscribeTables, supabase, useClasses, useClassesCloud, useCloud } from '@nestin/shared';
+import { BrandMark, DEMO_NESTAPP_VISIBLE, SECTIONS, classOfKid, cloudConfigured, firstName, loadVisibility, subscribeTables, supabase, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -71,6 +71,7 @@ const HIDDEN_SUBPAGES = [
 export function App() {
   const cloud = useCloud();
   useClassesCloud();
+  useSchoolSectionsSync(cloud.role === 'family' ? cloud.userId : null);
   const [demo, setDemo] = useState(false); // demo: solo in memoria, ricaricando si torna all'accesso
   const family = cloud.role === 'family';
   useEffect(() => { if (family) void syncPush(); }, [family, cloud.userId]);

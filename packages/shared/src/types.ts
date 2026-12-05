@@ -1,6 +1,22 @@
-export type SectionId = 'farm' | 'jungle' | 'ocean';
+/** Id di una sezione della scuola (es. 'farm'): le sezioni si configurano in Impostazioni. */
+export type SectionId = string;
+export interface SchoolSection {
+  id: SectionId;
+  name: string;
+  /** Età o tipo, es. "3 anni" */
+  tag: string;
+  desc: string;
+  /** Posti disponibili */
+  capacity: number;
+  educatrici: number;
+  /** Retta mensile in euro */
+  retta: number;
+  /** Colore (#rrggbb) di etichette e grafici */
+  color: string;
+}
 export type PayStatus = 'paid' | 'wait' | 'late';
-export type NoticeTarget = 'Tutti' | 'Farm' | 'Jungle' | 'Ocean';
+/** Destinatari di un avviso: 'Tutti' oppure l'id di una sezione */
+export type NoticeTarget = 'Tutti' | SectionId;
 
 export interface Kid {
   id: number;
