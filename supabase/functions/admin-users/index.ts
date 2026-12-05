@@ -43,8 +43,9 @@ Deno.serve(async (req) => {
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data: who } = await db.auth.getUser(token);
   if (!who?.user) return fail('Accesso richiesto.', 401);
-  const me = await db.from('staff').select('role, active, is_superuser').eq('user_id', who.user.id).maybeSingle();
+  const me = await db.from('staff').select('role, active, is_superuser, must_change_password').eq('user_id', who.user.id).maybeSingle();
   if (me.data?.role !== 'admin' || !me.data.active) return fail('Solo un Amministratore può gestire gli utenti.', 403);
+  if (me.data.must_change_password) return fail('Prima cambia la tua password provvisoria.', 403);
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return fail('Richiesta non valida.'); }
@@ -52,7 +53,7 @@ Deno.serve(async (req) => {
   const userId = typeof body.userId === 'string' ? body.userId : '';
 
   const list = async () => {
-    const { data, error } = await db.from('staff').select('user_id, email, username, name, role, active, is_superuser, created_at').order('created_at');
+    const { data, error } = await db.from('staff').select('user_id, email, username, name, role, active, is_superuser, must_change_password, created_at').order('created_at');
     if (error) throw error;
     return data;
   };
@@ -102,7 +103,7 @@ Deno.serve(async (req) => {
           return fail(/already|registered|exists/i.test(created.error?.message ?? '')
             ? 'Esiste già un account con questa email.' : `Non riesco a creare l'utente: ${created.error?.message}`);
         }
-        const ins = await db.from('staff').insert({ user_id: created.data.user.id, email, username, name, role, active: true });
+        const ins = await db.from('staff').insert({ user_id: created.data.user.id, email, username, name, role, active: true, must_change_password: true });
         if (ins.error) { await db.auth.admin.deleteUser(created.data.user.id); throw ins.error; }
         return reply({ users: await list(), password });
       }
@@ -145,6 +146,9 @@ Deno.serve(async (req) => {
         const password = tempPassword();
         const { error } = await db.auth.admin.updateUserById(userId, { password });
         if (error) throw error;
+        // Dopo la nuova password (il trigger sul cambio password toglie il flag): va cambiata al primo accesso.
+        const flag = await db.from('staff').update({ must_change_password: true, updated_at: new Date().toISOString() }).eq('user_id', userId);
+        if (flag.error) throw flag.error;
         return reply({ users: await list(), password });
       }
 
