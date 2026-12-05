@@ -1,15 +1,13 @@
+import nestinLogoUrl from './nestin-logo.png';
 import logoUrl from './logo.png';
 import { SCHOOL } from './data';
 
-/** Logo della scuola (Pingu's English) con nome e località. */
+/** Logo dell'app (NestIN) con accanto il solo logo della scuola (Pingu's English). */
 export function BrandMark({ height = 52 }: { height?: number }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-      <img src={logoUrl} alt="" width={height} height={height} style={{ display: 'block' }} />
-      <div style={{ fontFamily: "'Baloo 2', sans-serif", fontWeight: 700, fontSize: 18, lineHeight: 1.1, color: '#17305E' }}>
-        {SCHOOL.short}
-        <div style={{ fontFamily: "'Nunito Sans', sans-serif", fontWeight: 600, fontSize: 12, color: '#5B5247' }}>{SCHOOL.city}</div>
-      </div>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <img src={nestinLogoUrl} alt="NestIN" width={height} height={height} style={{ display: 'block' }} />
+      <img src={logoUrl} alt={SCHOOL.short} title={`${SCHOOL.short} · ${SCHOOL.city}`} width={height} height={height} style={{ display: 'block' }} />
     </div>
   );
 }
