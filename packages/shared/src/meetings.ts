@@ -52,12 +52,19 @@ export interface SlotPlan {
   ranges: { from: string; to: string }[];
   mins: number;
   gap: number;
+  /** Orari diversi per alcuni giorni (es. martedì 20 dalle 13, giovedì 22 dalle 16:30): vincono su `ranges`. */
+  perDate?: Record<string, { from: string; to: string }[]>;
 }
 
 /** Tutti gli slot del piano (giorni × fasce orarie), in ordine. */
 export function planSlots(p: SlotPlan): { date: string; time: string }[] {
-  const times = [...new Set(p.ranges.flatMap((r) => slotTimes(r.from, r.to, p.mins, p.gap)))].sort();
-  return [...p.dates].sort().flatMap((date) => times.map((time) => ({ date, time })));
+  const timesOf = (ranges: { from: string; to: string }[]) =>
+    [...new Set(ranges.flatMap((r) => slotTimes(r.from, r.to, p.mins, p.gap)))].sort();
+  const common = timesOf(p.ranges);
+  return [...p.dates].sort().flatMap((date) => {
+    const own = p.perDate?.[date];
+    return (own ? timesOf(own) : common).map((time) => ({ date, time }));
+  });
 }
 
 /** Uno slot nuovo si sovrappone a uno esistente della stessa maestra (o della stessa sezione, se senza maestra)? */
