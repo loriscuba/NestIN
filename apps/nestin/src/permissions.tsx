@@ -42,7 +42,7 @@ const ALL: Role[] = ['segreteria', 'maestra'];
 const ADMIN: Role[] = ['segreteria'];
 
 export const SECTIONS_MAP: Section[] = [
-  { key: 'panoramica', path: '/', label: 'Panoramica', title: 'Panoramica', roles: ALL, why: 'La giornata della scuola; le voci economiche seguono i permessi di Rette e Pasti.' },
+  { key: 'panoramica', path: '/', label: 'Panoramica', title: 'Panoramica', roles: ALL, why: 'Ogni riquadro segue il suo modulo e il permesso del ruolo: presenze, corsi e colloqui di oggi, giornata (Diario), menù (Pasti), rette, economico e fatture.' },
   { key: 'presenze', path: '/presenze', label: 'Presenze', title: 'Presenze di oggi', roles: ALL, module: true, why: 'Le insegnanti segnano entrate e uscite in sezione.' },
   { key: 'diario', path: '/diario', label: 'Diario', title: 'Diario della giornata', roles: ALL, module: true, why: 'Le insegnanti scrivono alle famiglie com’è andata la giornata.' },
   { key: 'bambini', path: '/bambini', label: 'Bambini', title: 'Bambini', roles: ALL, module: true, why: 'Allergie, deleghe e contatti servono in sezione; rette e corsi seguono i permessi di Rette e Corsi.' },

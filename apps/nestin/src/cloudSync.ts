@@ -9,15 +9,31 @@ export interface CloudCatalog {
   enrollments: Record<number, number[]>;
 }
 
+/** Riga di Supabase → corso (stessa forma ogni volta, per confrontare le modifiche). */
+const hm = (t: string | null): string | undefined => (t ? t.slice(0, 5) : undefined);
+function courseFromRow(r: { id: number; name: string; price: number | string; hours: number | string; descr: string; days: number[] | null; start_time: string | null; end_time: string | null; sec: string | null; class_id: number | null; teacher: string | null }): Course {
+  return {
+    id: r.id, name: r.name, price: Number(r.price), hours: Number(r.hours), desc: r.descr,
+    days: [...(r.days ?? [])].sort((a, b) => a - b), start: hm(r.start_time), end: hm(r.end_time),
+    sec: (r.sec ?? undefined) as Course['sec'], classId: r.class_id ?? undefined, teacher: r.teacher ?? ''
+  };
+}
+/** Corso → riga di Supabase */
+export const courseRow = (c: Course) => ({
+  id: c.id, name: c.name, price: c.price, hours: c.hours, descr: c.desc,
+  days: c.days ?? [], start_time: c.start || null, end_time: c.end || null,
+  sec: c.sec ?? null, class_id: c.classId ?? null, teacher: c.teacher ?? ''
+});
+
 async function fetchCourses() {
   const sb = supabase!;
   const [c, e] = await Promise.all([
-    sb.from('courses').select('id, name, price, hours, descr').order('id'),
+    sb.from('courses').select('id, name, price, hours, descr, days, start_time, end_time, sec, class_id, teacher').order('id'),
     sb.from('enrollments').select('kid_id, course_id')
   ]);
   if (c.error) throw c.error;
   if (e.error) throw e.error;
-  const courses: Course[] = c.data.map((r) => ({ id: r.id, name: r.name, price: Number(r.price), hours: Number(r.hours), desc: r.descr }));
+  const courses: Course[] = c.data.map(courseFromRow);
   const enrollments: Record<number, number[]> = {};
   for (const r of e.data) (enrollments[r.kid_id] ??= []).push(r.course_id);
   return { courses, enrollments };
@@ -113,7 +129,7 @@ export function useCloudCatalog(
     snap.current = { ...s, courses, enrollments };
     (async () => {
       if (upserts.length) {
-        const { error } = await sb.from('courses').upsert(upserts.map((c) => ({ id: c.id, name: c.name, price: c.price, hours: c.hours, descr: c.desc })));
+        const { error } = await sb.from('courses').upsert(upserts.map(courseRow));
         if (error) throw error;
       }
       if (removed.length) { const { error } = await sb.from('courses').delete().in('id', removed); if (error) throw error; }
