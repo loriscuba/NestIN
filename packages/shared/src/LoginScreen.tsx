@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BrandMark } from './BrandMark';
 import { Login } from './CloudAccount';
-import { changePassword, cloudConfigured, pingCloud, signOut, useCloud } from './cloud';
+import { cancelPasswordReset, changePassword, cloudConfigured, finishPasswordReset, pingCloud, signOut, useCloud } from './cloud';
 
 /** Modalità demo (dati di esempio in memoria) scelta perché Supabase non risponde: vale solo per questa scheda. */
 let demoMode = false;
@@ -105,6 +105,44 @@ export function ChangePasswordScreen() {
         {err && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{err}</div>}
         <button className="btn primary" disabled={busy}>{busy ? 'Salvataggio…' : 'Salva e entra'}</button>
         <button type="button" className="btn ghost" onClick={() => void signOut()}>Esci</button>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * Arrivo dal link "reimposta password" dell'email: si sceglie la nuova password (stesse regole del cambio
+ * password provvisoria) e poi si entra. Il link si usa solo al salvataggio.
+ */
+export function ResetPasswordScreen() {
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (pw !== pw2) { setErr('Le due password non coincidono.'); return; }
+    setBusy(true);
+    const r = await finishPasswordReset(pw);
+    setBusy(false);
+    setErr(r);
+    // Se va bene, l'app passa da sola all'accesso fatto (o alla schermata di accesso se il link non vale più).
+  };
+  return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 16, background: 'var(--cream, #F8F4EC)' }}>
+      <form onSubmit={save} className="card" style={{ width: 'min(420px, 100%)', gap: 14, padding: 28, boxShadow: '0 12px 32px rgba(23,48,94,.12)' }}>
+        <BrandMark />
+        <div>
+          <h1 style={{ margin: 0, fontSize: 26 }}>Nuova password</h1>
+          <div className="muted">Scegli la tua nuova password: almeno 10 caratteri, con lettere e numeri. Non riusare password di altri siti.</div>
+        </div>
+        <input className="input" type="password" autoComplete="new-password" placeholder="Nuova password" aria-label="Nuova password"
+          value={pw} onChange={(e) => setPw(e.target.value)} required autoFocus />
+        <input className="input" type="password" autoComplete="new-password" placeholder="Ripeti la nuova password" aria-label="Ripeti la nuova password"
+          value={pw2} onChange={(e) => setPw2(e.target.value)} required />
+        {err && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{err}</div>}
+        <button className="btn primary" disabled={busy}>{busy ? 'Salvataggio…' : 'Salva e entra'}</button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => void cancelPasswordReset()}>Annulla</button>
       </form>
     </div>
   );

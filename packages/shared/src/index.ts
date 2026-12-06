@@ -9,7 +9,7 @@ export * from './school';
 export * from './cloud';
 export { CloudAccount } from './CloudAccount';
 export * from './classes';
-export { LoginScreen, ChangePasswordScreen, isDemoMode, leaveDemoMode } from './LoginScreen';
+export { LoginScreen, ChangePasswordScreen, ResetPasswordScreen, isDemoMode, leaveDemoMode } from './LoginScreen';
 export * from './prefs';
 export * from './visibility';
 export * from './sections';
