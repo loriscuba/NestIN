@@ -18,3 +18,8 @@ createRoot(document.getElementById('root')!).render(
     </HashRouter>
   </React.StrictMode>
 );
+
+/** Gestionale installabile sul telefono (manifest + service worker minimo, senza cache). */
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => undefined); });
+}

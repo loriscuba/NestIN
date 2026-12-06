@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "NestIN – Gestionale Pingu's English",
+  "short_name": "NestIN",
+  "description": "Il gestionale della scuola: colloqui, agenda, bambini, classi e comunicazioni alle famiglie, anche da telefono.",
+  "lang": "it",
+  "dir": "ltr",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#F8F4EC",
+  "theme_color": "#17305E",
+  "categories": ["education", "productivity", "business"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Colloqui", "short_name": "Colloqui", "url": "./#/colloqui", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Agenda colloqui", "short_name": "Agenda", "url": "./#/agenda", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Nuova comunicazione", "short_name": "Comunicazioni", "url": "./#/comunicazioni", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}

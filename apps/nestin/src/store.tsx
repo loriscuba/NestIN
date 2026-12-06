@@ -9,7 +9,7 @@ import { SECTION_IDS, buildInvoices, monthOf, supabase, useCloud, useIssuedInvoi
 import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 import { usePerms, type SectionKey } from './permissions';
-import { opsWrite, useOpsCloud, type OpsData } from './opsSync';
+import { opsWrite, useOpsCloud, type NoticeAsk, type OpsData } from './opsSync';
 
 export type Role = 'segreteria' | 'maestra';
 
@@ -37,7 +37,8 @@ interface Store {
   costi: typeof COSTI_DEFAULT;
   setCosto: (k: keyof typeof COSTI_DEFAULT, v: string) => void;
   notices: Notice[];
-  sendNotice: (title: string, body: string, target: NoticeTarget) => void;
+  sendNotice: (title: string, body: string, target: NoticeTarget, ask?: NoticeAsk) => void;
+  deleteNotice: (id: number) => void;
   diary: Record<number, DiaryEntry[]>;
   addDiary: (kidId: number, text: string) => void;
   diaryFlags: Record<number, DiaryFlags>;
@@ -93,7 +94,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [absMon, setAbsMon] = useState(INITIAL_ABSENCES_MON);
   const [costoPasto, setCostoPasto] = useState(MEAL_COST_DEFAULT);
   const [costi, setCosti] = useState(COSTI_DEFAULT);
-  const [notices, setNotices] = useState(INITIAL_NOTICES);
+  /** Con l'accesso solo le comunicazioni vere (Supabase); quelle di esempio solo nella demo senza accesso. */
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [diary, setDiary] = useState(INITIAL_DIARY);
   const [diaryFlags, setDiaryFlags] = useState(INITIAL_DIARY_FLAGS);
   const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
@@ -109,7 +111,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Presenze di oggi da Supabase (null = demo in memoria: valgono quelle dentro `kids`). */
   const [att, setAtt] = useState<OpsData['attendance'] | null>(null);
   const applyOps = (d: OpsData | null) => {
-    if (!d) { setAtt(null); return; }
+    if (!d) { setAtt(null); setNotices(INITIAL_NOTICES); return; }
     setAtt(d.attendance); setDiary(d.diary); setDiaryFlags(d.diaryFlags); setAbsMon(d.absMon);
     setPay(d.pay); setReminded(d.reminded); setNotices(d.notices);
     if (d.costoPasto !== undefined) setCostoPasto(d.costoPasto);
@@ -198,9 +200,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       costoPasto, setCostoPasto: (v) => { setCostoPasto(v); saveLater('meal_cost', 'pasti', v); },
       costi, setCosto: (k, v) => { const next = { ...costi, [k]: v }; setCosti(next); saveLater('costs', 'economico', next); },
       notices,
-      sendNotice: (title, body, target) => {
-        if (live) { save(opsWrite.notice(title, body, target), 'la comunicazione'); return; }
-        setNotices((n) => [{ id: Date.now(), title, body, target, date: DEMO_DATE_SHORT, fresh: true }, ...n]);
+      sendNotice: (title, body, target, ask) => {
+        if (live) { save(opsWrite.notice(title, body, target, ask), 'la comunicazione'); return; }
+        setNotices((n) => [{ id: Date.now(), title, body, target, date: DEMO_DATE_SHORT, fresh: true, action: ask?.action, doneLabel: ask?.done, replies: 0 }, ...n]);
+      },
+      deleteNotice: (id) => {
+        if (live) { save(opsWrite.noticeDelete(id), 'la cancellazione'); return; }
+        setNotices((n) => n.filter((x) => x.id !== id));
       },
       diary,
       addDiary: (kidId, text) => {

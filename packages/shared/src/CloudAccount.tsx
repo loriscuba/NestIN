@@ -20,7 +20,7 @@ export function CloudAccount({ who, align = 'right' }: { who: 'gestore' | 'famig
   if (!cloudConfigured) return null;
 
   const logged = cloud.role === 'staff' || cloud.role === 'family' || cloud.role === 'other';
-  const label = cloud.role === 'loading' ? 'Collegamento…' : logged ? (who === 'famiglia' ? '☁ Account' : `☁ ${cloud.email ?? 'Collegato'}`) : '☁ Accedi';
+  const label = cloud.role === 'loading' ? 'Collegamento…' : logged ? (who === 'famiglia' ? '☁ Account' : `☁ ${cloud.name || cloud.email || 'Collegato'}`) : '☁ Accedi';
 
   return (
     <div ref={box} style={{ position: 'relative' }}>

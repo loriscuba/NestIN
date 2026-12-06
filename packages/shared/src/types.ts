@@ -44,6 +44,10 @@ export interface Notice {
   action?: string;
   doneLabel?: string;
   fresh?: boolean;
+  /** Chi l'ha scritta (nome dal profilo del personale) */
+  author?: string;
+  /** Solo NestIN: quante famiglie hanno già risposto all'azione richiesta */
+  replies?: number;
 }
 
 export interface MenuDay {

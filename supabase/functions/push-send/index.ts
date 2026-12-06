@@ -1,6 +1,7 @@
 // Notifiche push di NestApp ai genitori. Chiamata solo dal database (mai dal browser):
 // - action "reminders": ogni giorno (pg_cron, 18:00 ora italiana) avvisa le famiglie con un colloquio tra 2 giorni;
 // - action "status": quando la maestra conferma o rifiuta una prenotazione (trigger su meeting_slots).
+// - action "notice": nuova comunicazione dalla scuola (trigger su notices), alle famiglie a cui è rivolta.
 // - action "public-key": restituisce la chiave pubblica VAPID all'app (è pubblica per natura).
 // Chiavi VAPID e segreto di chiamata stanno nella tabella push_settings (solo chiave di servizio).
 // Le chiavi VAPID le genera questa funzione al primo uso: la privata non esce mai dal server.
@@ -99,6 +100,23 @@ Deno.serve(async (req) => {
           : null;
       if (!payload) return json({ ok: true, sent: 0 });
       return json({ ok: true, sent: await sendToKid(slot.booking_kid_id!, { ...payload, tag: `status-${slot.id}` }) });
+    }
+    if (body.action === 'notice') {
+      const n = await db.from('notices').select('id, title, body, target').eq('id', Number(body.noticeId)).maybeSingle();
+      if (!n.data) return json({ ok: true, sent: 0 });
+      const q = db.from('kids').select('id, family_id').not('family_id', 'is', null);
+      const kids = await (n.data.target === 'Tutti' ? q : q.eq('sec', n.data.target));
+      if (kids.error) throw kids.error;
+      // Una notifica per famiglia, anche con più figli.
+      const seen = new Set<number>();
+      let sent = 0;
+      for (const k of kids.data ?? []) {
+        if (seen.has(k.family_id)) continue;
+        seen.add(k.family_id);
+        const text = String(n.data.body);
+        sent += await sendToKid(k.id, { title: String(n.data.title), body: text.length > 140 ? text.slice(0, 137) + '…' : text, tag: `notice-${n.data.id}` });
+      }
+      return json({ ok: true, families: seen.size, sent });
     }
     return json({ error: 'Azione sconosciuta.' }, 400);
   } catch (e) {

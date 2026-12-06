@@ -10,6 +10,7 @@ import { Pasti } from './pages/Pasti';
 import { Bambini } from './pages/Bambini';
 import { Diario } from './pages/Diario';
 import { Comunicazioni } from './pages/Comunicazioni';
+import { InstallApp } from './InstallApp';
 import { Rette } from './pages/Rette';
 import { Economico } from './pages/Economico';
 import { Corsi } from './pages/Corsi';
@@ -54,27 +55,27 @@ export function App() {
   if (!staffLogged && !demo) return <LoginScreen onDemo={() => setDemo(true)} />;
   if (staffLogged && cloud.mustChangePassword) return <ChangePasswordScreen />;
 
-  const account = (
-    <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-      {staffLogged ? (
-        <span className="badge navy-soft" title="Ruolo del tuo account">{ROLE_LABEL[role]}{cloud.superuser ? ' · Superuser' : ''}</span>
-      ) : (
-        <label className="role" title="Demo senza accesso: prova le due viste">
-          Vista demo
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            <option value="segreteria">{ROLE_LABEL.segreteria}</option>
-            <option value="maestra">{ROLE_LABEL.maestra}</option>
-          </select>
-        </label>
-      )}
-      {staffLogged ? <CloudAccount who="gestore" /> : (
-        <button type="button" className="btn outline" style={{ minHeight: 40, padding: '0 16px' }}
-          onClick={() => { leaveDemoMode(); setDemo(false); }}>
-          Esci dalla demo
-        </button>
-      )}
-    </div>
+  const roleBox = staffLogged ? (
+    <span className="badge navy-soft" title="Ruolo del tuo account">{ROLE_LABEL[role]}{cloud.superuser ? ' · Superuser' : ''}</span>
+  ) : (
+    <label className="role" title="Demo senza accesso: prova le due viste">
+      Vista demo
+      <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+        <option value="segreteria">{ROLE_LABEL.segreteria}</option>
+        <option value="maestra">{ROLE_LABEL.maestra}</option>
+      </select>
+    </label>
   );
+  const accountBtn = staffLogged ? <CloudAccount who="gestore" /> : (
+    <button type="button" className="btn outline" style={{ minHeight: 40, padding: '0 16px' }}
+      onClick={() => { leaveDemoMode(); setDemo(false); }}>
+      Esci dalla demo
+    </button>
+  );
+  /** Data di oggi (con l'accesso) o data della demo. */
+  const today = staffLogged
+    ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Rome' }).format(new Date())
+    : DEMO_DATE;
 
   return (
     <>
@@ -84,17 +85,19 @@ export function App() {
             <MenuButton expanded={menu.expanded} onClick={menu.toggle} />
             <BrandMark />
           </div>
-          {!menu.isMobile && account}
+          {menu.isMobile
+            ? <div className="topbar-account">{staffLogged && accountBtn}</div>
+            : <div className="row" style={{ gap: 12, alignItems: 'center' }}>{roleBox}{accountBtn}</div>}
         </div>
       </header>
       <div className={`shell${menu.expanded && !menu.isMobile ? '' : ' shell-mini'}`}>
       <Sidebar items={visible} expanded={menu.expanded} isMobile={menu.isMobile} onNavigate={menu.closeMobile}>
-        {menu.isMobile && account}
+        {menu.isMobile && <div className="row" style={{ gap: 12, alignItems: 'center' }}>{roleBox}{!staffLogged && accountBtn}<InstallApp /></div>}
       </Sidebar>
       <main className="page">
         <div>
           <h1>{current.title}</h1>
-          <div className="muted" style={{ marginTop: 2 }}>NestIN · {DEMO_DATE} · Demo con dati di esempio</div>
+          <div className="muted" style={{ marginTop: 2 }}>NestIN · <span style={{ textTransform: 'capitalize' }}>{today}</span>{staffLogged ? '' : ' · Demo con dati di esempio'}</div>
         </div>
         {syncError && <div className="badge warn" role="status" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{syncError}</div>}
         {allowed ? (
