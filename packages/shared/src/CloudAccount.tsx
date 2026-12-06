@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { PasswordInput } from './PasswordInput';
-import { STAFF_ROLE_LABEL, changePassword, cloudConfigured, requestPasswordReset, signIn, signOut, useCloud } from './cloud';
+import { STAFF_ROLE_LABEL, avatarUrl, changePassword, cloudConfigured, removeAvatar, requestPasswordReset, signIn, signOut, squareAvatar, uploadAvatar, useCloud } from './cloud';
 
 const ROLE_LABEL = { staff: 'Gestore', family: 'Famiglia', other: 'Account senza permessi', local: '', loading: '' } as const;
 
@@ -21,13 +21,15 @@ export function CloudAccount({ who, align = 'right' }: { who: 'gestore' | 'famig
   if (!cloudConfigured) return null;
 
   const logged = cloud.role === 'staff' || cloud.role === 'family' || cloud.role === 'other';
-  const label = cloud.role === 'loading' ? 'Collegamento…' : logged ? (who === 'famiglia' ? '☁ Account' : `☁ ${cloud.name || cloud.email || 'Collegato'}`) : '☁ Accedi';
+  const label = cloud.role === 'loading' ? 'Collegamento…' : logged ? (who === 'famiglia' ? 'Account' : cloud.name || cloud.email || 'Collegato') : '☁ Accedi';
 
   return (
     <div ref={box} style={{ position: 'relative' }}>
-      <button type="button" className={`btn ${logged ? 'outline' : ''}`} style={{ minHeight: 40, padding: '0 16px', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+      <button type="button" className={`btn ${logged ? 'outline' : ''}`}
+        style={{ minHeight: 40, padding: logged ? '0 14px 0 2px' : '0 16px', maxWidth: 260, display: 'inline-flex', alignItems: 'center', gap: 8 }}
         onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        {label}
+        {logged && <Avatar path={cloud.avatar} name={cloud.name || cloud.email} size={32} />}
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
       </button>
       {open && (
         <div className="card" role="dialog" aria-label="Accesso"
@@ -129,6 +131,7 @@ function Account({ onDone }: { onDone: () => void }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div><span className={`badge ${cloud.role === 'other' ? 'warn' : 'ok'}`}>{cloud.staffRole ? STAFF_ROLE_LABEL[cloud.staffRole] : ROLE_LABEL[cloud.role]}</span></div>
+      <ProfilePhoto />
       {cloud.name && <div><strong>{cloud.name}</strong></div>}
       <div style={{ wordBreak: 'break-all' }}><strong>{cloud.email}</strong></div>
       <div className="muted" style={{ fontSize: 14 }}>
@@ -146,6 +149,91 @@ function Account({ onDone }: { onDone: () => void }) {
       )}
       {msg && <div className={`badge ${msg.ok ? 'ok' : 'bad'}`} style={{ whiteSpace: 'normal' }}>{msg.text}</div>}
       <button type="button" className="btn ghost" onClick={async () => { await signOut(); onDone(); }}>Esci</button>
+    </div>
+  );
+}
+
+/** Iniziali per l'avatar senza foto: "Loris Cuba" → "LC", "maestra.anna@…" → "MA". */
+function initials(name?: string): string {
+  const words = (name ?? '').split('@')[0].split(/[\s._-]+/).filter(Boolean);
+  return ((words[0]?.[0] ?? '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase() || '?';
+}
+
+/** Foto profilo rotonda; senza foto (o se non si carica) mostra le iniziali. */
+export function Avatar({ path, name, size = 32 }: { path?: string; name?: string; size?: number }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setUrl(null);
+    setFailed(false);
+    if (!path) return;
+    let live = true;
+    void avatarUrl(path).then((u) => { if (live) setUrl(u); });
+    return () => { live = false; };
+  }, [path]);
+  const box = { width: size, height: size, borderRadius: '50%', flex: 'none' } as const;
+  if (url && !failed) return <img src={url} alt="" width={size} height={size} onError={() => setFailed(true)} style={{ ...box, objectFit: 'cover', display: 'block' }} />;
+  return (
+    <span aria-hidden="true" style={{ ...box, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'var(--navy)', color: '#fff', fontWeight: 700, fontSize: Math.round(size * 0.4), lineHeight: 1 }}>
+      {initials(name)}
+    </span>
+  );
+}
+
+/** Foto profilo nel pannello account: scegli, guarda l'anteprima ritagliata, salva o togli. */
+function ProfilePhoto() {
+  const cloud = useCloud();
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<{ blob: Blob; url: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => () => { if (draft) URL.revokeObjectURL(draft.url); }, [draft]);
+
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setMsg(null);
+    try {
+      const blob = await squareAvatar(file);
+      setDraft({ blob, url: URL.createObjectURL(blob) });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+  const run = async (job: () => Promise<string | null>, ok: string) => {
+    setBusy(true);
+    const err = await job();
+    setBusy(false);
+    setMsg(err ? { ok: false, text: err } : { ok: true, text: ok });
+    if (!err) setDraft(null);
+  };
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      {draft
+        ? <img src={draft.url} alt="Anteprima della nuova foto" width={64} height={64} style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
+        : <Avatar path={cloud.avatar} name={cloud.name || cloud.email} size={64} />}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+        <input ref={input} type="file" accept="image/*" hidden onChange={pick} />
+        {draft ? (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn primary" style={{ minHeight: 36, padding: '0 12px', fontSize: 14 }} disabled={busy}
+              onClick={() => void run(() => uploadAvatar(draft.blob), 'Foto profilo salvata.')}>{busy ? 'Salvataggio…' : 'Salva foto'}</button>
+            <button type="button" className="btn ghost" style={{ minHeight: 36, padding: '0 12px', fontSize: 14 }} disabled={busy} onClick={() => setDraft(null)}>Annulla</button>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn outline" style={{ minHeight: 36, padding: '0 12px', fontSize: 14 }} disabled={busy}
+              onClick={() => input.current?.click()}>{cloud.avatar ? 'Cambia foto' : 'Aggiungi foto'}</button>
+            {cloud.avatar && (
+              <button type="button" className="btn ghost" style={{ minHeight: 36, padding: '0 12px', fontSize: 14 }} disabled={busy}
+                onClick={() => void run(removeAvatar, 'Foto profilo tolta.')}>{busy ? '…' : 'Togli'}</button>
+            )}
+          </div>
+        )}
+        {msg && <div className={`badge ${msg.ok ? 'ok' : 'bad'}`} role="status" style={{ whiteSpace: 'normal' }}>{msg.text}</div>}
+      </div>
     </div>
   );
 }

@@ -51,6 +51,8 @@ export interface CloudState {
   /** Password provvisoria ancora da cambiare: finché è true l'app mostra solo il cambio password */
   mustChangePassword?: boolean;
   name?: string;
+  /** Foto profilo: percorso nel bucket privato "avatars" (<user id>/<data>.jpg), dai metadati dell'utente */
+  avatar?: string;
   userId?: string;
   email?: string;
   /** Bambini della famiglia collegata (solo per role = family) */
@@ -110,7 +112,9 @@ async function resolve(): Promise<void> {
     const user = session?.user;
     if (!user) return set({ role: 'local', kidIds: [], notice: loginNotice });
     loginNotice = undefined;
-    const base = { userId: user.id, email: user.email ?? undefined };
+    const meta = user.user_metadata as { avatar?: unknown } | undefined;
+    const avatar = typeof meta?.avatar === 'string' && meta.avatar.startsWith(`${user.id}/`) ? meta.avatar : undefined;
+    const base = { userId: user.id, email: user.email ?? undefined, avatar };
     const staff = await supabase.from('staff').select('role, active, name, is_superuser, must_change_password').eq('user_id', user.id).maybeSingle();
     if (staff.error) throw staff.error;
     if (staff.data && !staff.data.active) return set({ ...base, role: 'other', kidIds: [], error: 'Questo account è disattivato.' });
@@ -369,4 +373,86 @@ export async function pingCloud(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/* ---------- Foto profilo ---------- */
+
+const AVATAR_BUCKET = 'avatars';
+const AVATAR_SIZE = 320;
+
+/** Ritaglia al centro un quadrato dell'immagine scelta e lo riduce a 320×320 in JPEG (circa 20-40 KB). */
+export async function squareAvatar(file: File): Promise<Blob> {
+  if (!file.type.startsWith('image/')) throw new Error('Scegli un file immagine (JPG, PNG o simili).');
+  let img: ImageBitmap;
+  try { img = await createImageBitmap(file); } catch { throw new Error('Questa immagine non si riesce ad aprire. Prova con una foto JPG o PNG.'); }
+  const side = Math.min(img.width, img.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = AVATAR_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Il browser non riesce a preparare la foto.');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, AVATAR_SIZE, AVATAR_SIZE);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
+  img.close();
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('Il browser non riesce a preparare la foto.');
+  return blob;
+}
+
+/** Cancella dalla propria cartella le foto diverse da quella da tenere. */
+async function cleanAvatars(userId: string, keep?: string): Promise<void> {
+  if (!supabase) return;
+  const { data } = await supabase.storage.from(AVATAR_BUCKET).list(userId, { limit: 100 });
+  const old = (data ?? []).map((f) => `${userId}/${f.name}`).filter((p) => p !== keep);
+  if (old.length) await supabase.storage.from(AVATAR_BUCKET).remove(old);
+}
+
+/** Carica la nuova foto profilo e la collega all'account. Restituisce un messaggio d'errore oppure null. */
+export async function uploadAvatar(photo: Blob): Promise<string | null> {
+  if (!supabase || !state.userId) return 'Accedi per cambiare la foto profilo.';
+  const userId = state.userId;
+  const path = `${userId}/${Date.now()}.jpg`;
+  try {
+    const up = await supabase.storage.from(AVATAR_BUCKET).upload(path, photo, { contentType: 'image/jpeg', cacheControl: '3600', upsert: false });
+    if (up.error) return italian(up.error.message);
+    const { error } = await supabase.auth.updateUser({ data: { avatar: path } });
+    if (error) {
+      await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+      return italian(error.message);
+    }
+    await cleanAvatars(userId, path);
+    set({ ...state, avatar: path });
+    return null;
+  } catch (e) {
+    return italian(e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Toglie la foto profilo (si torna alle iniziali). */
+export async function removeAvatar(): Promise<string | null> {
+  if (!supabase || !state.userId) return 'Accedi per cambiare la foto profilo.';
+  try {
+    const { error } = await supabase.auth.updateUser({ data: { avatar: null } });
+    if (error) return italian(error.message);
+    await cleanAvatars(state.userId);
+    set({ ...state, avatar: undefined });
+    return null;
+  } catch (e) {
+    return italian(e instanceof Error ? e.message : String(e));
+  }
+}
+
+const avatarUrls = new Map<string, Promise<string | null>>();
+/** Indirizzo temporaneo (valido un giorno) per mostrare una foto del bucket privato. */
+export function avatarUrl(path: string): Promise<string | null> {
+  if (!supabase) return Promise.resolve(null);
+  let p = avatarUrls.get(path);
+  if (!p) {
+    p = supabase.storage.from(AVATAR_BUCKET).createSignedUrl(path, 60 * 60 * 24)
+      .then(({ data }) => data?.signedUrl ?? null, () => null)
+      .then((u) => { if (!u) avatarUrls.delete(path); return u; });
+    avatarUrls.set(path, p);
+  }
+  return p;
 }
