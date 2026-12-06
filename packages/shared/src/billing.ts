@@ -28,6 +28,8 @@ export interface Invoice {
   /** AAAA-MM-GG */
   date: string;
   due: string;
+  /** Data dell'incasso (fatture emesse dopo il pagamento dell'avviso) */
+  paidOn?: string;
   monthKey: string;
   monthLabel: string;
   kidId: number;

@@ -5,6 +5,7 @@ export { BrandMark } from './BrandMark';
 export * from './meetings';
 export * from './billing';
 export * from './invoices';
+export * from './payments';
 export * from './school';
 export * from './cloud';
 export { Avatar, CloudAccount } from './CloudAccount';

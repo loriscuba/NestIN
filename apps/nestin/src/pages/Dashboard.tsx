@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router-dom';
 import {
-  BOOKING_META, MENU_WEEK, SCHEDULE, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, buildLines, eur, fmtDate, groupName, loadMeTeacher,
+  BOOKING_META, MENU_WEEK, SCHEDULE, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, eur, fmtDate, invoiceDeadline, itDate, groupName, loadMeTeacher,
   meetingsToday, num, realToday, rettaOf, slotOfTeacher, useClasses, useCloud, useMeetings
 } from '@nestin/shared';
 import { useStore } from '../store';
+import { retteMonth } from './Rette';
 import { coursesOn, courseFor, courseTime, todayWeekday, weekdayName } from '../courseSchedule';
 
 const BAR = new Proxy({} as Record<string, string>, { get: (_t, id) => `var(--${String(id)})` });
@@ -14,7 +15,7 @@ const BAR = new Proxy({} as Record<string, string>, { get: (_t, id) => `var(--${
  * con le regole RLS, quindi un riquadro nascosto non avrebbe comunque dati da mostrare.
  */
 export function Dashboard() {
-  const { kids, pay, absMon, can, role, courses, enrollments, invoices, school, costi } = useStore();
+  const { kids, absMon, can, role, courses, enrollments, invoices, payNotices, billState, costi } = useStore();
   const nav = useNavigate();
   const cloud = useCloud();
   const cls = useClasses();
@@ -53,27 +54,28 @@ export function Dashboard() {
     : [];
   const kidName = (id: number) => kids.find((k) => k.id === id)?.name ?? 'Bambino';
 
-  // Rette del mese
-  const dovuto = kids.reduce((a, k) => a + rettaOf(k), 0);
-  const incassato = kids.reduce((a, k) => a + (pay[k.id] === 'paid' ? rettaOf(k) : 0), 0);
-  const unpaid = kids.filter((k) => rettaOf(k) > 0 && pay[k.id] !== 'paid');
-  const late = kids.filter((k) => pay[k.id] === 'late');
+  // Rette del mese: dagli avvisi di pagamento (inviato → pagato → fattura emessa)
+  const dayNow = realToday();
+  const payMonth = retteMonth(Object.keys(payNotices));
+  const monthNotices = Object.values(payNotices).filter((n) => n.monthKey === payMonth);
+  const payMonthLabel = SCHOOL_MONTHS.find((m) => m.key === payMonth)?.label.split(' ')[0] ?? '';
+  const dovuto = monthNotices.length ? monthNotices.reduce((a, n) => a + n.total, 0) : kids.reduce((a, k) => a + rettaOf(k), 0);
+  const incassato = monthNotices.filter((n) => n.status === 'paid').reduce((a, n) => a + n.total, 0);
+  const unpaid = monthNotices.filter((n) => n.status === 'sent');
+  const late = unpaid.filter((n) => n.due < dayNow);
 
   // Economico
   const costTot = num(costi.personale) + num(costi.cucina) + num(costi.altri);
   const margin = dovuto - costTot;
 
-  // Fatture: mesi dell'anno scolastico fino a oggi ancora da fatturare, e fatture emesse non ancora pagate
-  const nowKey = realToday().slice(0, 7);
-  const dueMonths = SCHOOL_MONTHS.filter((m) => m.key <= nowKey && !invoices[m.key]?.length);
-  const nextMonth = dueMonths[dueMonths.length - 1];
-  const toInvoice = nextMonth
-    ? kids.map((k) => buildLines(k, enrollments[k.id] ?? [], courses, school, nextMonth.label).total).filter((t) => t > 0)
-    : [];
-  const lastIssuedKey = Object.keys(invoices).filter((k) => invoices[k]?.length).sort().pop();
-  const lastIssued = lastIssuedKey ? invoices[lastIssuedKey] : [];
-  /** "Da incassare" usa lo stato delle rette: serve anche il permesso Rette. */
-  const openInvoices = showRette ? lastIssued.filter((i) => pay[i.kidId] !== 'paid') : [];
+  // Fatture: si creano solo per chi ha pagato l'avviso (entro il venerdì della settimana del pagamento);
+  // "da incassare" = avvisi inviati e non ancora pagati; "da avvisare" = famiglie del mese in corso senza avviso.
+  const nowKey = dayNow.slice(0, 7);
+  const toInvoice = Object.values(payNotices).filter((n) => billState(n.monthKey, n.kidId) === 'paid');
+  const invoiceBy = toInvoice.map((n) => invoiceDeadline(n.paidOn ?? dayNow)).sort()[0];
+  const toCollect = Object.values(payNotices).filter((n) => n.status === 'sent');
+  const curMonth = SCHOOL_MONTHS.filter((m) => m.key <= nowKey).pop();
+  const toNotify = curMonth ? kids.filter((k) => billState(curMonth.key, k.id) === 'todo').length : 0;
 
   const meals = kids.length - kids.filter((k) => absMon[k.id]).length;
   const hasTodo = showBambini || showMenu || showRette;
@@ -104,7 +106,7 @@ export function Dashboard() {
             <button className="card" style={{ padding: 22, gap: 4, textAlign: 'left' }} onClick={() => nav('/rette')}>
               <div className="label">Rette incassate</div>
               <div className="big" style={{ fontSize: 32, color: 'var(--ok-fg)' }}>{eur(incassato)}</div>
-              <div className="muted small">su {eur(dovuto)} del mese</div>
+              <div className="muted small">su {eur(dovuto)} di {payMonthLabel}</div>
             </button>
           )}
           {showRette && (
@@ -126,27 +128,23 @@ export function Dashboard() {
           {showFatture && (
             <button className="card sun" style={{ padding: 22, gap: 4, textAlign: 'left' }} onClick={() => nav('/fatturazione')}>
               <div className="label" style={{ color: 'var(--warn-fg)' }}>Fatture</div>
-              {nextMonth ? (
+              {toInvoice.length ? (
                 <>
                   <div className="big" style={{ fontSize: 32 }}>{toInvoice.length} da creare</div>
-                  <div className="small" style={{ color: 'var(--warn-fg)' }}>
-                    {nextMonth.label}: {eur(toInvoice.reduce((a, b) => a + b, 0))}
-                    {dueMonths.length > 1 && <> · mancano anche {dueMonths.slice(0, -1).map((m) => m.label).join(', ')}</>}
+                  <div className="small" style={{ color: invoiceBy && invoiceBy < dayNow ? 'var(--bad-fg)' : 'var(--warn-fg)' }}>
+                    Pagate: {eur(toInvoice.reduce((a, n) => a + n.total, 0))}{invoiceBy ? ` · entro ven ${itDate(invoiceBy).slice(0, 5)}` : ''}
                   </div>
                 </>
               ) : (
                 <>
                   <div className="big" style={{ fontSize: 32 }}>In pari</div>
-                  <div className="small" style={{ color: 'var(--warn-fg)' }}>Tutti i mesi fino a oggi sono fatturati</div>
+                  <div className="small" style={{ color: 'var(--warn-fg)' }}>Nessun pagamento in attesa di fattura</div>
                 </>
               )}
-              {showRette && lastIssued.length > 0 && (
-                <div className="small" style={{ color: 'var(--warn-fg)', fontWeight: 700 }}>
-                  {openInvoices.length
-                    ? `${openInvoices.length} di ${lastIssued[0].monthLabel} da incassare · ${eur(openInvoices.reduce((a, i) => a + i.total, 0))}`
-                    : `Fatture di ${lastIssued[0].monthLabel} tutte incassate`}
-                </div>
-              )}
+              <div className="small" style={{ color: 'var(--warn-fg)', fontWeight: 700 }}>
+                {toCollect.length ? `${toCollect.length} avvisi da incassare · ${eur(toCollect.reduce((a, n) => a + n.total, 0))}` : 'Nessun avviso da incassare'}
+                {toNotify > 0 && curMonth ? ` · ${toNotify} da avvisare per ${curMonth.label.split(' ')[0]}` : ''}
+              </div>
             </button>
           )}
         </div>

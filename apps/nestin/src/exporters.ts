@@ -1,9 +1,17 @@
 import JSZip from 'jszip';
 import { SECTIONS, type SchoolBilling } from '@nestin/shared';
 import { BOLLO_RIF, ESENZIONE_RIF, cap, itDate, type Invoice } from '@nestin/shared';
-import { download, fileBase, invoicesPdf } from '@nestin/shared/invoicePdf';
+import { download, fileBase, invoicesPdf, noticeFileBase, noticesPdf } from '@nestin/shared/invoicePdf';
+import type { PaymentNotice } from '@nestin/shared';
 
-export { download, fileBase, invoicesPdf };
+export { download, fileBase, invoicesPdf, noticeFileBase, noticesPdf };
+
+/** ZIP con un PDF per ogni avviso di pagamento. */
+export async function noticesPdfZip(notices: PaymentNotice[], s: SchoolBilling): Promise<Blob> {
+  const zip = new JSZip();
+  for (const n of notices) zip.file(`${noticeFileBase(n)}.pdf`, noticesPdf([n], s));
+  return zip.generateAsync({ type: 'blob' });
+}
 
 /** ZIP con un PDF per ogni fattura. */
 export async function invoicesPdfZip(invoices: Invoice[], s: SchoolBilling): Promise<Blob> {

@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { PAY_META, SECTIONS, SECTION_IDS, eur2, groupName, initials, useClasses } from '@nestin/shared';
+import { BILL_STATE_META, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, eur2, groupName, initials, useClasses } from '@nestin/shared';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
+import { retteMonth } from './Rette';
 import { Modal } from '../Modal';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
   const cls = useClasses();
-  const { kids, pay, can, courses, enrollments, toggleEnroll, replaceEnroll, school, role, moveKid } = useStore();
+  const { kids, payNotices, billState, can, courses, enrollments, toggleEnroll, replaceEnroll, school, role, moveKid } = useStore();
+  const payMonth = retteMonth(Object.keys(payNotices));
+  const payMonthLabel = SCHOOL_MONTHS.find((m) => m.key === payMonth)?.label.split(' ')[0] ?? '';
   const [moveErr, setMoveErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   // La scheda aperta sta nella cronologia: il tasto indietro del telefono la chiude
@@ -142,8 +145,8 @@ export function Bambini() {
             <FamilyCode kidId={sel.id} kidName={sel.name} contatto={sel.contatto} />
             {can('rette') && (
               <div>
-                <div className="label">Retta di ottobre</div>
-                <span className={`badge ${PAY_META[pay[sel.id] ?? 'wait'].cls}`} style={{ marginTop: 2 }}>{PAY_META[pay[sel.id] ?? 'wait'].label}</span>
+                <div className="label">Retta di {payMonthLabel}</div>
+                <span className={`badge ${BILL_STATE_META[billState(payMonth, sel.id)].cls}`} style={{ marginTop: 2 }}>{BILL_STATE_META[billState(payMonth, sel.id)].label}</span>
               </div>
             )}
           </>
