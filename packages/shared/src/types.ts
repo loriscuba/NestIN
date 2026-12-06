@@ -80,6 +80,16 @@ export interface Course {
   hours: number;
   /** Giorno/orario o breve descrizione */
   desc: string;
+  /** Giorni della settimana in cui si tiene (ISO: 1 = lunedì … 7 = domenica) */
+  days?: number[];
+  /** Orario di inizio e fine, "HH:MM" */
+  start?: string;
+  end?: string;
+  /** Per chi è: una sezione o una classe (vuoto = per tutti) */
+  sec?: SectionId;
+  classId?: number;
+  /** Chi tiene il corso */
+  teacher?: string;
 }
 
 /** Intestatario delle fatture del bambino (genitore che paga). */

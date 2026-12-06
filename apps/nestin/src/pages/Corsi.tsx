@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { SECTIONS, SECTION_IDS, eur, eur2, num, type Course } from '@nestin/shared';
+import { SECTIONS, SECTION_IDS, eur, eur2, num, showClasses, showSections, useClasses, type Course } from '@nestin/shared';
+import { WEEKDAYS, courseWhen, courseFor } from '../courseSchedule';
 import { useStore } from '../store';
 import { AssegnaCorsi } from './AssegnaCorsi';
 
-const EMPTY = { name: '', price: '', hours: '', desc: '' };
+const EMPTY = { name: '', price: '', hours: '', desc: '', days: [] as number[], start: '', end: '', target: '', teacher: '' };
 /** Settimane medie in un mese, per il costo orario indicativo. */
 const WEEKS_PER_MONTH = 4.33;
 const hoursLabel = (h: number): string => String(h).replace('.', ',') + (h === 1 ? ' ora' : ' ore');
 
 export function Corsi() {
   const { courses, saveCourse, removeCourse, kids, enrollments, toggleEnroll } = useStore();
+  const cls = useClasses();
   const [form, setForm] = useState(EMPTY);
   const [editId, setEditId] = useState<number | null>(null);
   const [filter, setFilter] = useState<number | 'tutti'>('tutti');
@@ -30,16 +32,27 @@ export function Corsi() {
 
   const enrolled = (cid: number) => kids.filter((k) => (enrollments[k.id] ?? []).includes(cid));
   const monthly = courses.reduce((a, c) => a + enrolled(c.id).length * c.price, 0);
-  const valid = form.name.trim() !== '' && num(form.price) > 0 && num(form.hours) > 0;
+  const timesOk = !form.start || !form.end || form.start < form.end;
+  const valid = form.name.trim() !== '' && form.price.trim() !== '' && num(form.price) >= 0 && form.hours.trim() !== '' && num(form.hours) >= 0 && timesOk;
+  const toggleDay = (d: number) => setForm((f) => ({ ...f, days: f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d].sort((a, b) => a - b) }));
 
   const startEdit = (c: Course) => {
     setEditId(c.id);
-    setForm({ name: c.name, price: String(c.price).replace('.', ','), hours: String(c.hours).replace('.', ','), desc: c.desc });
+    setForm({
+      name: c.name, price: String(c.price).replace('.', ','), hours: String(c.hours).replace('.', ','), desc: c.desc,
+      days: c.days ?? [], start: c.start ?? '', end: c.end ?? '', teacher: c.teacher ?? '',
+      target: c.classId != null ? `c:${c.classId}` : c.sec ? `s:${c.sec}` : ''
+    });
   };
   const reset = () => { setEditId(null); setForm(EMPTY); };
   const submit = () => {
     if (!valid) return;
-    saveCourse({ id: editId ?? Math.max(0, ...courses.map((c) => c.id)) + 1, name: form.name.trim(), price: num(form.price), hours: num(form.hours), desc: form.desc.trim() });
+    const [kind, val] = form.target.split(':');
+    saveCourse({
+      id: editId ?? Math.max(0, ...courses.map((c) => c.id)) + 1, name: form.name.trim(), price: num(form.price), hours: num(form.hours), desc: form.desc.trim(),
+      days: form.days, start: form.start || undefined, end: form.end || undefined, teacher: form.teacher.trim(),
+      sec: kind === 's' ? (val as Course['sec']) : undefined, classId: kind === 'c' ? Number(val) : undefined
+    });
     reset();
   };
 
@@ -59,8 +72,12 @@ export function Corsi() {
         <div className="table-head" style={{ gridTemplateColumns: listCols }}><span>Corso</span><span>Prezzo al mese</span><span>Ore a settimana</span><span>Iscritti</span><span>Ricavo mese</span><span /></div>
         {courses.map((c) => (
           <div key={c.id} className="table-row" style={{ gridTemplateColumns: listCols }}>
-            <span style={{ display: 'flex', flexDirection: 'column' }}><b>{c.name}</b><span className="muted small">{c.desc || '—'}</span></span>
-            <span style={{ display: 'flex', flexDirection: 'column' }}><b>{eur2(c.price)}</b><span className="muted small">≈ {eur2(c.price / (c.hours * WEEKS_PER_MONTH))} l'ora</span></span>
+            <span style={{ display: 'flex', flexDirection: 'column' }}>
+              <b>{c.name}</b>
+              {courseWhen(c) && <span className="small" style={{ fontWeight: 700 }}>{courseWhen(c)}{c.teacher ? ` · ${c.teacher}` : ''}{courseFor(c, cls) ? ` · ${courseFor(c, cls)}` : ''}</span>}
+              <span className="muted small">{c.desc || '—'}</span>
+            </span>
+            <span style={{ display: 'flex', flexDirection: 'column' }}><b>{eur2(c.price)}</b>{c.price > 0 && c.hours > 0 && <span className="muted small">≈ {eur2(c.price / (c.hours * WEEKS_PER_MONTH))} l'ora</span>}</span>
             <span>{hoursLabel(c.hours)}</span>
             <span>{enrolled(c.id).length}</span>
             <span>{eur(enrolled(c.id).length * c.price)}</span>
@@ -78,7 +95,31 @@ export function Corsi() {
           <label><span className="label">Nome</span><input className="input" placeholder="Es. Corso di Inglese" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label><span className="label">Prezzo al mese (€)</span><input className="input" inputMode="decimal" placeholder="40" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
           <label><span className="label">Ore a settimana</span><input className="input" inputMode="decimal" placeholder="2" value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></label>
-          <label><span className="label">Giorno e orario</span><input className="input" placeholder="Es. Martedì 10:00–11:00" value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} /></label>
+          <label><span className="label">Descrizione</span><input className="input" placeholder="Es. Per i 3–5 anni" value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} /></label>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span className="label">Giorni della settimana</span>
+            <div className="row wrap" style={{ gap: 6 }} role="group" aria-label="Giorni della settimana">
+              {WEEKDAYS.map((d) => (
+                <button key={d.n} type="button" className={`btn ${form.days.includes(d.n) ? 'primary' : 'outline'}`} style={{ padding: '0 14px', fontSize: 14 }}
+                  aria-pressed={form.days.includes(d.n)} onClick={() => toggleDay(d.n)}>{d.short}</button>
+              ))}
+            </div>
+            <span className="muted small">Nei giorni scelti il corso compare nella Panoramica, tra i corsi di oggi.</span>
+          </div>
+          <label><span className="label">Dalle</span><input className="input" type="time" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></label>
+          <label><span className="label">Alle</span><input className="input" type="time" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} aria-invalid={!timesOk} /></label>
+          <label><span className="label">Per chi</span>
+            <select className="input" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })}>
+              <option value="">Tutti</option>
+              {showSections(cls.structure) && SECTION_IDS.map((id) => <option key={id} value={`s:${id}`}>Sezione {SECTIONS[id].name}</option>)}
+              {showClasses(cls.structure) && cls.classes.map((c) => <option key={c.id} value={`c:${c.id}`}>Classe {c.name}</option>)}
+            </select>
+          </label>
+          <label><span className="label">Insegnante</span>
+            <input className="input" list="course-teachers" placeholder="Es. Teacher Kate" value={form.teacher} onChange={(e) => setForm({ ...form, teacher: e.target.value })} />
+            <datalist id="course-teachers">{cls.teachers.map((t) => <option key={t.id} value={t.name} />)}</datalist>
+          </label>
+          {!timesOk && <div className="small" style={{ gridColumn: '1 / -1', color: 'var(--bad-fg)' }}>L'orario di fine deve venire dopo quello di inizio.</div>}
           <div className="row" style={{ gridColumn: '1 / -1', gap: 8 }}>
             <button className="btn primary" disabled={!valid} onClick={submit}>{editId ? 'Salva modifiche' : 'Aggiungi al listino'}</button>
             {editId && <button className="btn ghost" onClick={reset}>Annulla</button>}

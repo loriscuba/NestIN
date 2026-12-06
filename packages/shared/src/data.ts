@@ -147,9 +147,9 @@ export const COSTI_DEFAULT = { personale: '3600', cucina: '900', altri: '800' };
  * prezzi né ore settimanali: restano a 0 finché la segreteria non li inserisce in Corsi.
  */
 export const INITIAL_COURSES: Course[] = [
-  { id: 1, name: "Pingu's English Courses", price: 0, hours: 0, desc: 'Learning Centre, 0–14 anni, classi di massimo 7 bambini' },
-  { id: 2, name: 'Cambridge Courses', price: 0, hours: 0, desc: 'Preparazione ai test Cambridge Young Learners: Pre A1 Starters, A1 Movers, A2 Flyers' },
-  { id: 3, name: 'Laboratori a tema in inglese', price: 0, hours: 0, desc: 'Laboratori esclusivamente in inglese, anche di riciclo creativo' },
+  { id: 1, name: "Pingu's English Courses", price: 0, hours: 0, desc: 'Learning Centre, 0–14 anni, classi di massimo 7 bambini', days: [2, 4], start: '16:30', end: '17:30', teacher: 'Teacher Kate' },
+  { id: 2, name: 'Cambridge Courses', price: 0, hours: 0, desc: 'Preparazione ai test Cambridge Young Learners: Pre A1 Starters, A1 Movers, A2 Flyers', days: [3], start: '17:00', end: '18:00', teacher: 'Teacher Kate' },
+  { id: 3, name: 'Laboratori a tema in inglese', price: 0, hours: 0, desc: 'Laboratori esclusivamente in inglese, anche di riciclo creativo', days: [1, 5], start: '10:00', end: '11:00' },
   { id: 4, name: 'English Summer School', price: 0, hours: 0, desc: 'Dal 15 giugno all’11 settembre, tutta in inglese' }
 ];
 
