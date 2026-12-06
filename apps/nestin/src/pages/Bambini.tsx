@@ -139,7 +139,7 @@ export function Bambini() {
                 </div>
               </div>
             )}
-            <FamilyCode kidId={sel.id} kidName={sel.name} />
+            <FamilyCode kidId={sel.id} kidName={sel.name} contatto={sel.contatto} />
             {can('rette') && (
               <div>
                 <div className="label">Retta di ottobre</div>
