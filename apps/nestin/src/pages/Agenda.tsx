@@ -147,7 +147,7 @@ export function Agenda() {
             <h2 className="ag-label">{label}</h2>
           </div>
         </div>
-        <div className="row wrap" style={{ gap: 12, alignItems: 'end' }}>
+        <div className="row wrap ag-filters" style={{ gap: 12, alignItems: 'end' }}>
           {showSections(cls.structure) && <label className="label ag-field">Sezione
             <select className="input" value={curSec === 'all' && allowedSecs.length === 1 ? allowedSecs[0] : curSec} onChange={(e) => setSec(e.target.value as SectionId | 'all')}>
               {allowedSecs.length !== 1 && <option value="all">{admin && !meId ? 'Tutte le sezioni' : 'Tutte le mie sezioni'}</option>}
@@ -161,7 +161,7 @@ export function Agenda() {
               <option value="tutti">Anche gli slot liberi</option>
             </select>
           </label>
-          <div className="row wrap" style={{ gap: 6, marginLeft: 'auto' }}>
+          <div className="row wrap ag-counts" style={{ gap: 6 }}>
             <span className="badge ok">{count('confermato')} {count('confermato') === 1 ? 'confermato' : 'confermati'}</span>
             <span className="badge warn">{count('attesa')} da confermare</span>
             <span className="badge navy-soft">{count('libero') + count('rifiutato')} {count('libero') + count('rifiutato') === 1 ? 'libero' : 'liberi'}</span>
