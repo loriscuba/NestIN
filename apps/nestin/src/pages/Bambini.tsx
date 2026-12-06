@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { PAY_META, SECTIONS, SECTION_IDS, eur2, initials } from '@nestin/shared';
+import { PAY_META, SECTIONS, SECTION_IDS, eur2, groupName, initials, useClasses } from '@nestin/shared';
 import { Link } from 'react-router-dom';
 import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
+  const cls = useClasses();
   const { kids, pay, can, courses, enrollments, toggleEnroll, replaceEnroll, school, role, moveKid } = useStore();
   const [moveErr, setMoveErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -28,7 +29,7 @@ export function Bambini() {
             <span style={{ display: 'flex', flexDirection: 'column' }}>
               <b>{k.name}</b>
               <span className="muted small">
-                {SECTIONS[k.sec].name} · {k.eta}
+                {groupName(cls, k.sec, undefined, k.id)} · {k.eta}
                 {can('corsi') && (enrollments[k.id] ?? []).length > 0 && ` · ${(enrollments[k.id] ?? []).length} ${(enrollments[k.id] ?? []).length === 1 ? 'corso' : 'corsi'}`}
               </span>
             </span>
@@ -45,7 +46,9 @@ export function Bambini() {
               <span className={`avatar ${sel.sec}`} style={{ width: 64, height: 64, fontSize: 22 }}>{initials(sel.name)}</span>
               <div>
                 <div className="big" style={{ fontSize: 26 }}>{sel.name}</div>
-                {role === 'segreteria' ? (
+                {cls.structure === 'solo_classi' ? (
+                  <div className="muted">Classe {groupName(cls, sel.sec, undefined, sel.id)} · {sel.eta}</div>
+                ) : role === 'segreteria' ? (
                   <label className="muted row" style={{ gap: 8 }}>
                     Sezione
                     <select className="input" style={{ width: 'auto', minHeight: 36, padding: '0 10px' }} value={sel.sec}

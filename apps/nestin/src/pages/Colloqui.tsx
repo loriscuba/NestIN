@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  BOOKING_META, DEMO_TEACHERS, SECTIONS, fmtDate, loadMeTeacher, saveMeTeacher, slotOfTeacher, useClasses, useCloud, useMeetings,
+  BOOKING_META, DEMO_TEACHERS, SECTIONS, groupName, fmtDate, loadMeTeacher, saveMeTeacher, slotOfTeacher, useClasses, useCloud, useMeetings,
   type MeetingSlot
 } from '@nestin/shared';
 import { useStore } from '../store';
@@ -26,8 +26,8 @@ export function Colloqui() {
 
   const audience = (s: MeetingSlot) => {
     if (s.kidIds) return `${s.kidIds.length} bambini di ${s.teacherName ?? 'una maestra'}`;
-    if (s.classId != null) return `Classe ${cls.classes.find((c) => c.id === s.classId)?.name ?? '—'}`;
-    return `Sezione ${SECTIONS[s.sec].name}`;
+    if (s.classId != null) return `${cls.structure === 'solo_sezioni' ? 'Sezione' : 'Classe'} ${cls.classes.find((c) => c.id === s.classId)?.name ?? '—'}`;
+    return cls.structure === 'solo_classi' ? groupName(cls, s.sec, s.classId) : `Sezione ${SECTIONS[s.sec].name}`;
   };
 
   return (

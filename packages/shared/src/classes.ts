@@ -15,12 +15,30 @@ import { subscribeTables, supabase, useCloud } from './cloud';
 export type AssignMode = 'class' | 'kid';
 export const ASSIGN_MODE_LABEL: Record<AssignMode, string> = { class: 'Per classe', kid: 'Per singolo bambino' };
 
+/**
+ * Come è organizzata la scuola (Impostazioni → Organizzazione):
+ * - sezioni_classi: ogni sezione contiene una o più classi (1 a molti);
+ * - solo_classi: si usano solo le classi, le sezioni non si vedono;
+ * - solo_sezioni: si usano solo le sezioni; dietro le quinte ogni sezione ha una sua classe,
+ *   tenuta allineata in automatico, così maestre e colloqui funzionano come prima.
+ */
+export type Structure = 'sezioni_classi' | 'solo_classi' | 'solo_sezioni';
+export const STRUCTURES: { id: Structure; label: string; desc: string }[] = [
+  { id: 'sezioni_classi', label: 'Sezioni con classi', desc: 'Ogni sezione (es. Farm) contiene una o più classi. Ogni classe appartiene a una sezione e accoglie solo bambini di quella sezione.' },
+  { id: 'solo_classi', label: 'Solo classi', desc: 'Si lavora solo con le classi: le sezioni spariscono da menu, schede e filtri.' },
+  { id: 'solo_sezioni', label: 'Solo sezioni', desc: 'Si lavora solo con le sezioni: le maestre si associano alle sezioni e i bambini seguono la propria sezione, senza classi da comporre.' }
+];
+export const showSections = (s: Structure) => s !== 'solo_classi';
+export const showClasses = (s: Structure) => s !== 'solo_sezioni';
+/** Come si chiama il gruppo di bambini nei testi: "classe" o "sezione". */
+export const groupWord = (s: Structure) => (s === 'solo_sezioni' ? 'sezione' : 'classe');
+
 export interface SchoolClass { id: number; name: string; sec?: SectionId; kidIds: number[] }
 /** Maestra: nella demo id inventato ("demo-…"), con l'accesso l'id utente Supabase. */
 export interface Teacher { id: string; name: string }
 /** Collegamento maestra → classe oppure maestra → bambino. */
 export interface TeacherLink { teacherId: string; classId?: number; kidId?: number }
-export interface ClassesState { mode: AssignMode; classes: SchoolClass[]; links: TeacherLink[] }
+export interface ClassesState { mode: AssignMode; structure: Structure; classes: SchoolClass[]; links: TeacherLink[] }
 
 /** Maestre di esempio per la demo senza accesso (nomi inventati). */
 export const DEMO_TEACHERS: Teacher[] = [
@@ -32,6 +50,7 @@ export const DEMO_TEACHERS: Teacher[] = [
 
 const INITIAL: ClassesState = {
   mode: 'class',
+  structure: 'sezioni_classi',
   classes: SECTION_IDS.map((sec, i) => ({
     id: i + 1, name: SECTIONS[sec].name, sec, kidIds: INITIAL_KIDS.filter((k) => k.sec === sec).map((k) => k.id)
   })),
@@ -66,6 +85,9 @@ async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, 
     role === 'family' ? Promise.resolve({ data: null, error: null }) : sb.from('school_prefs').select('teacher_assign').eq('id', 1).maybeSingle()
   ]);
   for (const r of [c, ck, tl, p]) if (r.error) throw r.error;
+  // Letto a parte: se la colonna non c'è ancora si resta su "sezioni con classi".
+  const st = role === 'family' ? null : await sb.from('school_prefs').select('structure').eq('id', 1).maybeSingle();
+  const structure = ((st && !st.error && (st.data as { structure?: string } | null)?.structure) || 'sezioni_classi') as Structure;
   const classes: SchoolClass[] = c.data!.map((r) => ({
     id: r.id, name: r.name, sec: (r.sec ?? undefined) as SectionId | undefined,
     kidIds: ck.data!.filter((x) => x.class_id === r.id).map((x) => x.kid_id)
@@ -77,7 +99,7 @@ async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, 
     if (s.error) throw s.error;
     list = s.data.filter((x) => x.active && x.role === 'teacher').map((x) => ({ id: x.user_id, name: x.name || x.email || 'Insegnante' }));
   }
-  return { state: { mode: (p.data?.teacher_assign ?? 'class') as AssignMode, classes, links }, teachers: list };
+  return { state: { mode: (p.data?.teacher_assign ?? 'class') as AssignMode, structure, classes, links }, teachers: list };
 }
 
 /**
@@ -119,6 +141,36 @@ export const classActions = {
   setMode(mode: AssignMode) {
     setState({ ...state, mode });
     remote((sb) => sb.from('school_prefs').upsert({ id: 1, teacher_assign: mode, updated_at: new Date().toISOString() }));
+  },
+  setStructure(structure: Structure) {
+    setState({ ...state, structure });
+    remote((sb) => sb.from('school_prefs').upsert({ id: 1, structure, updated_at: new Date().toISOString() }));
+  },
+  /** Cambia la sezione a cui appartiene una classe. */
+  setClassSec(id: number, sec: SectionId | undefined) {
+    setState({ ...state, classes: state.classes.map((c) => (c.id === id ? { ...c, sec } : c)) });
+    remote((sb) => sb.from('classes').update({ sec: sec ?? null }).eq('id', id));
+  },
+  /**
+   * Solo sezioni: ogni sezione ha la sua classe (la prima con quella sezione, creata se manca, con lo
+   * stesso nome) e ogni bambino sta nella classe della propria sezione. Non fa nulla se è già tutto allineato.
+   */
+  syncSectionClasses(kids: { id: number; sec: SectionId }[]) {
+    let created = false;
+    for (const sec of SECTION_IDS) {
+      const name = SECTIONS[sec]?.name ?? sec;
+      const main = state.classes.find((c) => c.sec === sec);
+      if (!main) { classActions.addClass(name, sec); created = true; }
+      else if (main.name !== name) classActions.renameClass(main.id, name);
+    }
+    // Con Supabase i bambini si spostano al giro dopo, quando le classi nuove sono davvero salvate.
+    if (created && source === 'admin') return;
+    const byTarget = new Map<number, number[]>();
+    for (const k of kids) {
+      const target = state.classes.find((c) => c.sec === k.sec);
+      if (target && !target.kidIds.includes(k.id)) byTarget.set(target.id, [...(byTarget.get(target.id) ?? []), k.id]);
+    }
+    byTarget.forEach((ids, classId) => classActions.setKids(classId, ids, true));
   },
   addClass(name: string, sec?: SectionId): number {
     const id = Math.max(0, ...state.classes.map((c) => c.id)) + 1;
@@ -168,6 +220,21 @@ export function useClasses() {
   return { ...s.state, teachers: s.teachers, source: s.source, cloudError: s.cloudError, ...classActions };
 }
 
+/** Classi da mostrare: con "solo sezioni" una per sezione (quella tenuta allineata), altrimenti tutte. */
+export function visibleClasses(s: ClassesState): SchoolClass[] {
+  if (s.structure !== 'solo_sezioni') return s.classes;
+  return SECTION_IDS.map((sec) => s.classes.find((c) => c.sec === sec)).filter((c): c is SchoolClass => !!c);
+}
+
+/** Nome del gruppo di uno slot o di un bambino: classe (solo classi) oppure sezione. */
+export function groupName(s: ClassesState, sec: SectionId, classId?: number, kidId?: number): string {
+  if (s.structure === 'solo_classi') {
+    const c = classId != null ? s.classes.find((x) => x.id === classId) : kidId != null ? classOfKid(s, kidId) : undefined;
+    return c?.name ?? '—';
+  }
+  return SECTIONS[sec]?.name ?? sec;
+}
+
 /** Classe di un bambino (se c'è). */
 export const classOfKid = (s: ClassesState, kidId: number): SchoolClass | undefined => s.classes.find((c) => c.kidIds.includes(kidId));
 
@@ -183,10 +250,10 @@ export function kidsOfTeacher(s: ClassesState, teacherId: string): number[] {
 export function classesOfTeacher(s: ClassesState, teacherId: string): SchoolClass[] {
   if (s.mode === 'class') {
     const ids = new Set(s.links.filter((l) => l.teacherId === teacherId && l.classId != null).map((l) => l.classId));
-    return s.classes.filter((c) => ids.has(c.id));
+    return visibleClasses(s).filter((c) => ids.has(c.id));
   }
   const kids = new Set(kidsOfTeacher(s, teacherId));
-  return s.classes.filter((c) => c.kidIds.some((k) => kids.has(k)));
+  return visibleClasses(s).filter((c) => c.kidIds.some((k) => kids.has(k)));
 }
 
 /** Maestre di un bambino (per mostrarle alla famiglia o in segreteria). */

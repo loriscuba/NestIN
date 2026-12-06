@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  meetingsToday, SECTIONS, SECTION_IDS, classesOfTeacher, fmtDate, kidsOfTeacher, overlaps, planSlots,
+  meetingsToday, SECTIONS, SECTION_IDS, classesOfTeacher, groupWord, showSections, fmtDate, kidsOfTeacher, overlaps, planSlots,
   type ClassesState, type Kid, type MeetingSlot, type SlotDraft
 } from '@nestin/shared';
 
@@ -147,7 +147,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   /** Regola: uno slot per bambino. Si usano i primi orari liberi, in ordine di giorno e ora. */
   const fresh = free.slice(0, targetKids.length);
   const unused = free.length - fresh.length;
-  const targetLabel = targetClass ? `la classe ${targetClass.name}` : `tutti i bambini assegnati a ${teacherName}`;
+  const targetLabel = targetClass ? `la ${groupWord(cls.structure)} ${targetClass.name}` : `tutti i bambini assegnati a ${teacherName}`;
 
   const create = () => {
     const drafts: SlotDraft[] = fresh.map((p) => ({
@@ -180,7 +180,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
       {myClasses.map((c) => (
         <label key={c.id} className={`flagchk${tgt === `class:${c.id}` ? ' on' : ''}`}>
           <input type="radio" name="target" checked={tgt === `class:${c.id}`} onChange={() => setTarget(`class:${c.id}`)} />
-          Solo la classe {c.name} · {c.kidIds.length} bambini
+          Solo la {groupWord(cls.structure)} {c.name} · {c.kidIds.length} bambini
         </label>
       ))}
       <label className={`flagchk${tgt === 'kids' ? ' on' : ''}`}>
@@ -248,7 +248,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
           <div><button type="button" className="btn primary" disabled={!stepOk[4]} onClick={create}>Crea {fresh.length} slot</button></div>
         </>
       )}
-      <div className="small muted">Sezione di riferimento: {SECTIONS[sec].name}. Gli slot già prenotati non vengono mai toccati.</div>
+      <div className="small muted">{showSections(cls.structure) && <>Sezione di riferimento: {SECTIONS[sec].name}. </>}Gli slot già prenotati non vengono mai toccati.</div>
     </div>
   );
 }

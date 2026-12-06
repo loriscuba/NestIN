@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { useState } from 'react';
-import { BrandMark, ChangePasswordScreen, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
+import { useEffect, useState } from 'react';
+import { BrandMark, ChangePasswordScreen, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
 import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
@@ -30,11 +30,21 @@ export function App() {
   const cloud = useCloud();
   useClassesCloud();
   /** Sezioni della scuola da Supabase: a ogni modifica l'app si ridisegna con i nuovi nomi. */
-  useSchoolSectionsSync(cloud.role === 'staff' ? cloud.userId : null);
+  const secVersion = useSchoolSectionsSync(cloud.role === 'staff' ? cloud.userId : null);
+  const cls = useClasses();
+  const { kids } = useStore();
+  /** "Solo sezioni": ogni bambino resta nella classe della propria sezione (lo fa solo l'Amministratore). */
+  useEffect(() => {
+    if (cls.structure === 'solo_sezioni' && (cls.source === 'admin' || cls.source === 'local')) cls.syncSectionClasses(kids);
+  }, [cls.structure, cls.source, cls.classes, kids, secVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const staffLogged = cloud.role === 'staff';
   const { pathname } = useLocation();
-  const visible = ITEMS.filter((i) => can(i.key));
-  const current = ITEMS.find((i) => i.path === pathname) ?? ITEMS[0];
+  /** Con "solo sezioni" la pagina Classi diventa "Sezioni e maestre". */
+  const items = cls.structure === 'solo_sezioni'
+    ? ITEMS.map((i) => (i.key === 'classi' ? { ...i, label: 'Sezioni e maestre', title: 'Sezioni e maestre' } : i))
+    : ITEMS;
+  const visible = items.filter((i) => can(i.key));
+  const current = items.find((i) => i.path === pathname) ?? items[0];
   const allowed = visible.some((i) => i.path === current.path);
   /** Prima sezione visibile: ci si torna se si apre una pagina non permessa. */
   const home = (visible.find((i) => i.key === 'panoramica') ?? visible.find((i) => i.key === 'colloqui') ?? visible[0])?.path ?? '/';
