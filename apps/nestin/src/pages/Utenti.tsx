@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { STAFF_ROLE_LABEL, cloudConfigured, staffAdmin, useCloud, type StaffRole, type StaffUser } from '@nestin/shared';
 import { Link } from 'react-router-dom';
+import { Modal } from '../Modal';
 
 /** Gestione utenti del personale: solo per l'Amministratore collegato. */
 export function Utenti() {
@@ -33,6 +34,8 @@ function UserAdmin({ myId }: { myId: string }) {
   /** Password provvisoria appena generata, da comunicare alla persona. */
   const [secret, setSecret] = useState<{ who: string; password: string } | null>(null);
   const [form, setForm] = useState({ name: '', username: '', email: '', role: 'teacher' as StaffRole });
+  /** Utente in modifica nella finestra "Modifica utente". */
+  const [edit, setEdit] = useState<StaffUser | null>(null);
 
   const run = async (key: string, req: Parameters<typeof staffAdmin>[0], who?: string) => {
     setBusy(key); setErr(null);
@@ -80,18 +83,11 @@ function UserAdmin({ myId }: { myId: string }) {
                   return (
                     <tr key={u.user_id} style={{ borderTop: '1px solid var(--line)', opacity: u.active ? 1 : 0.6 }}>
                       <td style={{ padding: '10px 8px 10px 0' }}><strong>{u.name || '—'}</strong>{me && <span className="muted"> (tu)</span>}{su && <span className="badge navy-soft" style={{ marginLeft: 6 }}>Superuser</span>}</td>
-                      <td style={{ padding: '10px 8px' }}>
-                        <button className="btn ghost" disabled={!!busy || locked} title="Cambia nome utente"
-                          onClick={() => {
-                            const v = window.prompt(`Nome utente di ${u.name} (vuoto per toglierlo)`, u.username ?? '');
-                            if (v !== null) void run(`user-${u.user_id}`, { action: 'update', userId: u.user_id, username: v });
-                          }}>
-                          {u.username ?? '—'}
-                        </button>
-                      </td>
+                      <td style={{ padding: '10px 8px' }}>{u.username ?? <span className="muted">—</span>}</td>
                       <td style={{ padding: '10px 8px', wordBreak: 'break-all' }}>{u.email}</td>
                       <td style={{ padding: '10px 8px' }}>
-                        <select className="input" style={{ minHeight: 40, width: 'auto' }} value={u.role} disabled={!!busy || !u.active || su}
+                        <select className="input" style={{ minHeight: 40, width: 'auto' }} value={u.role} disabled={!!busy || !u.active || su || me}
+                          title={me ? 'Il tuo ruolo lo può cambiare solo un altro Amministratore' : undefined}
                           aria-label={`Ruolo di ${u.name}`}
                           onChange={(e) => void run(`role-${u.user_id}`, { action: 'update', userId: u.user_id, role: e.target.value as StaffRole })}>
                           <option value="admin">{STAFF_ROLE_LABEL.admin}</option>
@@ -102,6 +98,9 @@ function UserAdmin({ myId }: { myId: string }) {
                         {u.active && u.must_change_password && <div className="small muted" style={{ marginTop: 4 }}>Password provvisoria da cambiare</div>}</td>
                       <td style={{ padding: '10px 0 10px 8px' }}>
                         <div className="row wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                          <button className="btn outline" disabled={!!busy || locked} onClick={() => setEdit(u)}>
+                            Modifica
+                          </button>
                           <button className="btn ghost" disabled={!!busy || !u.active || locked}
                             onClick={() => void run(`pw-${u.user_id}`, { action: 'resetPassword', userId: u.user_id }, `${u.name} (${u.email})`)}>
                             Nuova password
@@ -123,6 +122,17 @@ function UserAdmin({ myId }: { myId: string }) {
         )}
         <div className="muted small">Un utente disattivato non può più accedere, ma resta nell’elenco e si può riattivare.</div>
       </div>
+
+      <Modal open={!!edit} onClose={() => setEdit(null)} title="Modifica utente" labelledBy="modifica-utente">
+        {edit && (
+          <EditUser user={edit} me={edit.user_id === myId} busy={busy === 'edit'}
+            onCancel={() => setEdit(null)}
+            onSave={async (patch) => {
+              if (Object.keys(patch).length === 0) { setEdit(null); return; }
+              if (await run('edit', { action: 'update', userId: edit.user_id, ...patch })) setEdit(null);
+            }} />
+        )}
+      </Modal>
 
       <form className="card" onSubmit={create}>
         <h2>Nuovo utente</h2>
@@ -148,5 +158,61 @@ function UserAdmin({ myId }: { myId: string }) {
         <div className="muted small">Viene generata una password provvisoria da comunicare alla persona, che la cambia obbligatoriamente al primo accesso. Si accede con l’email o con il nome utente.</div>
       </form>
     </>
+  );
+}
+
+type UserPatch = { name?: string; username?: string; email?: string; role?: StaffRole };
+
+/**
+ * Modifica di nome, nome utente, email e ruolo. Si mandano al server solo i campi cambiati:
+ * il server ricontrolla tutto (solo Amministratori, superuser intoccabile dagli altri,
+ * niente cambio del proprio ruolo, almeno un Amministratore attivo).
+ */
+function EditUser({ user, me, busy, onSave, onCancel }: {
+  user: StaffUser; me: boolean; busy: boolean;
+  onSave: (patch: UserPatch) => void; onCancel: () => void;
+}) {
+  const [f, setF] = useState({ name: user.name, username: user.username ?? '', email: user.email ?? '', role: user.role });
+  const roleLocked = me || !!user.is_superuser || !user.active;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const patch: UserPatch = {};
+    if (f.name.trim() !== user.name) patch.name = f.name.trim();
+    if (f.username.trim().toLowerCase() !== (user.username ?? '')) patch.username = f.username.trim().toLowerCase();
+    if (f.email.trim().toLowerCase() !== (user.email ?? '').toLowerCase()) patch.email = f.email.trim().toLowerCase();
+    if (!roleLocked && f.role !== user.role) patch.role = f.role;
+    onSave(patch);
+  };
+  return (
+    <form className="stack" onSubmit={submit}>
+      <label>Nome e cognome
+        <input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
+      </label>
+      <label>Nome utente (facoltativo)
+        <input className="input" value={f.username} autoCapitalize="none" spellCheck={false} placeholder="es. mrossi"
+          onChange={(e) => setF({ ...f, username: e.target.value.toLowerCase() })} />
+      </label>
+      <label>Email
+        <input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
+      </label>
+      <label>Ruolo
+        <select className="input" value={f.role} disabled={roleLocked} onChange={(e) => setF({ ...f, role: e.target.value as StaffRole })}>
+          <option value="admin">{STAFF_ROLE_LABEL.admin}</option>
+          <option value="teacher">{STAFF_ROLE_LABEL.teacher}</option>
+        </select>
+      </label>
+      {roleLocked && (
+        <div className="muted small">
+          {user.is_superuser ? 'Il ruolo del superuser non si cambia.'
+            : me ? 'Il tuo ruolo lo può cambiare solo un altro Amministratore.'
+              : 'Riattiva l’utente per cambiargli il ruolo.'}
+        </div>
+      )}
+      <div className="muted small">La nuova email vale subito per l’accesso: la password resta la stessa.</div>
+      <div className="row wrap" style={{ gap: 8, justifyContent: 'flex-end' }}>
+        <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Annulla</button>
+        <button className="btn primary" disabled={busy}>{busy ? 'Salvo…' : 'Salva'}</button>
+      </div>
+    </form>
   );
 }

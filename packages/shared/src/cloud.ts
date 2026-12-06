@@ -150,7 +150,7 @@ export interface StaffUser { user_id: string; email: string | null; username: st
 export type StaffAction =
   | { action: 'list' }
   | { action: 'create'; email: string; username?: string; name: string; role: StaffRole }
-  | { action: 'update'; userId: string; name?: string; username?: string; role?: StaffRole }
+  | { action: 'update'; userId: string; name?: string; username?: string; email?: string; role?: StaffRole }
   | { action: 'setActive'; userId: string; active: boolean }
   | { action: 'resetPassword'; userId: string };
 

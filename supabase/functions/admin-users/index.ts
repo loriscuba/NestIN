@@ -111,7 +111,11 @@ Deno.serve(async (req) => {
       case 'update': {
         if (!userId) return fail('Utente mancante.');
         const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-        if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim();
+        if (body.name !== undefined) {
+          const name = String(body.name ?? '').trim();
+          if (!name) return fail('Scrivi nome e cognome.');
+          patch.name = name;
+        }
         if (body.username !== undefined) {
           const username = cleanUsername(body.username);
           if (username === false) return fail(USERNAME_RULE);
@@ -121,7 +125,23 @@ Deno.serve(async (req) => {
         if (body.role !== undefined) {
           if (!ROLES.includes(body.role as Role)) return fail('Ruolo non valido.');
           if (body.role !== 'admin' && (await otherActiveAdmins(userId)) === 0) return fail('Deve restare almeno un Amministratore attivo.');
+          if (userId === who.user.id && body.role !== me.data?.role) return fail('Non puoi cambiare il tuo stesso ruolo: chiedilo a un altro Amministratore.');
           patch.role = body.role;
+        }
+        if (body.email !== undefined) {
+          const email = String(body.email ?? '').trim().toLowerCase();
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("L'email non è valida.");
+          const cur = await db.from('staff').select('email').eq('user_id', userId).maybeSingle();
+          if (!cur.data) return fail('Utente non trovato.', 404);
+          if (cur.data.email !== email) {
+            // Cambio diretto, già confermato: è l'Amministratore a garantire l'indirizzo.
+            const upd = await db.auth.admin.updateUserById(userId, { email, email_confirm: true });
+            if (upd.error) {
+              return fail(/already|registered|exists/i.test(upd.error.message)
+                ? 'Esiste già un account con questa email.' : `Non riesco a cambiare l'email: ${upd.error.message}`);
+            }
+            patch.email = email;
+          }
         }
         const { error } = await db.from('staff').update(patch).eq('user_id', userId);
         if (error) throw error;
