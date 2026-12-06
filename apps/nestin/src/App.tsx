@@ -11,6 +11,7 @@ import { Bambini } from './pages/Bambini';
 import { Diario } from './pages/Diario';
 import { Comunicazioni } from './pages/Comunicazioni';
 import { InstallApp } from './InstallApp';
+import { NotificationBell } from './Notifications';
 import { Rette } from './pages/Rette';
 import { Economico } from './pages/Economico';
 import { Corsi } from './pages/Corsi';
@@ -68,6 +69,8 @@ export function App() {
       </select>
     </label>
   );
+  /** Campanella: prenotazioni dei genitori, per chi ha Agenda o Colloqui. */
+  const bell = staffLogged && (can('agenda') || can('colloqui')) ? <NotificationBell /> : null;
   const accountBtn = staffLogged ? <CloudAccount who="gestore" /> : (
     <button type="button" className="btn outline" style={{ minHeight: 40, padding: '0 16px' }}
       onClick={() => { leaveDemoMode(); setDemo(false); }}>
@@ -88,8 +91,8 @@ export function App() {
             <BrandMark />
           </div>
           {menu.isMobile
-            ? <div className="topbar-account">{staffLogged && accountBtn}</div>
-            : <div className="row" style={{ gap: 12, alignItems: 'center' }}>{roleBox}{accountBtn}</div>}
+            ? <div className="topbar-account" style={{ gap: 8, alignItems: 'center' }}>{bell}{staffLogged && accountBtn}</div>
+            : <div className="row" style={{ gap: 12, alignItems: 'center' }}>{roleBox}{bell}{accountBtn}</div>}
         </div>
       </header>
       <div className={`shell${menu.expanded && !menu.isMobile ? '' : ' shell-mini'}`}>
