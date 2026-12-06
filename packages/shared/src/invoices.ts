@@ -21,15 +21,19 @@ const byMonth = (list: Invoice[]): Record<string, Invoice[]> => {
   return out;
 };
 
-/** Scrive su Supabase solo i mesi aggiunti o tolti rispetto a prima. */
+const keyOf = (i: Invoice): string => `${i.monthKey}:${i.kidId}`;
+
+/** Scrive su Supabase solo le fatture aggiunte o tolte rispetto a prima (per mese e bambino). */
 async function pushDiff(prev: Record<string, Invoice[]>, next: Record<string, Invoice[]>): Promise<void> {
   const sb = supabase!;
-  const removed = Object.keys(prev).filter((m) => !next[m]?.length);
-  for (const m of removed) {
-    const { error } = await sb.from('invoices').delete().eq('month_key', m);
+  const before = new Map(Object.values(prev).flat().map((i) => [keyOf(i), i]));
+  const after = new Map(Object.values(next).flat().map((i) => [keyOf(i), i]));
+  for (const [k, i] of before) {
+    if (after.has(k)) continue;
+    const { error } = await sb.from('invoices').delete().eq('month_key', i.monthKey).eq('kid_id', i.kidId);
     if (error) throw error;
   }
-  const added = Object.keys(next).filter((m) => next[m]?.length && !prev[m]?.length).flatMap((m) => next[m]);
+  const added = [...after].filter(([k]) => !before.has(k)).map(([, i]) => i);
   if (!added.length) return;
   // La famiglia di ogni bambino (se manca, la fattura resta senza famiglia).
   const fam = await sb.from('kids').select('id, family_id').in('id', [...new Set(added.map((i) => i.kidId))]);
@@ -78,19 +82,27 @@ export function useIssuedInvoices(manage?: boolean) {
   /** Collegati: solo quello che c'è su Supabase (vuoto finché non arriva). */
   const invoices = live ? remote ?? {} : local;
 
-  const save = (fn: (cur: Record<string, Invoice[]>) => Record<string, Invoice[]>) => {
+  /** Applica la modifica; collegati la scrive su Supabase. Restituisce un errore in italiano, oppure null. */
+  const save = async (fn: (cur: Record<string, Invoice[]>) => Record<string, Invoice[]>): Promise<string | null> => {
     const cur = remoteRef.current;
     if (cur && admin) {
       const next = fn(cur);
       setRemote(next);
-      pushDiff(cur, next).then(
-        () => setSyncError(null),
-        () => { setSyncError('Non sono riuscito a salvare le fatture su Supabase: riprova.'); setRemote(cur); }
-      );
-      return;
+      try {
+        await pushDiff(cur, next);
+        setSyncError(null);
+        return null;
+      } catch (e) {
+        const m = (e as { message?: string })?.message ?? '';
+        const msg = /^Fattura non emessa|già stata emessa/.test(m) ? m : 'Non sono riuscito a salvare le fatture su Supabase: riprova.';
+        setSyncError(msg);
+        setRemote(cur);
+        return msg;
+      }
     }
-    if (live) { setSyncError('Le fatture non sono ancora arrivate da Supabase: riprova tra poco.'); return; }
+    if (live) { const msg = 'Le fatture non sono ancora arrivate da Supabase: riprova tra poco.'; setSyncError(msg); return msg; }
     setLocal((c) => fn(c));
+    return null;
   };
   return { invoices, save, synced: remote !== null, syncError };
 }
