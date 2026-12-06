@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  BOOKING_META, DEMO_TEACHERS, meetingsToday, SECTIONS, SECTION_IDS, loadMeTeacher, saveMeTeacher, slotOfTeacher,
+  BOOKING_META, DEMO_TEACHERS, meetingsToday, SECTIONS, SECTION_IDS, groupName, showSections, loadMeTeacher, saveMeTeacher, slotOfTeacher,
   useClasses, useCloud, useMeetings,
   type BookingStatus, type MeetingSlot, type SectionId
 } from '@nestin/shared';
@@ -108,11 +108,11 @@ export function Agenda() {
         className={`ag-ev ${st}${openId === s.id ? ' sel' : ''}`}
         style={{ borderLeftColor: `var(--${s.sec})` }}
         onClick={() => setOpenId(openId === s.id ? null : s.id)}
-        title={`${s.time} · ${SECTIONS[s.sec].name}`}
+        title={`${s.time} · ${groupName(cls, s.sec, s.classId)}`}
       >
         <b>{s.time}</b>{' '}
         {st === 'libero' || st === 'rifiutato' ? <span className="muted">Libero</span> : <span>{kidName(s)}</span>}
-        {!compact && <span className="ag-ev-sub">{admin && !meId && s.teacherName ? `${s.teacherName} · ` : ''}{SECTIONS[s.sec].name} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}</span>}
+        {!compact && <span className="ag-ev-sub">{admin && !meId && s.teacherName ? `${s.teacherName} · ` : ''}{groupName(cls, s.sec, s.classId)} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}</span>}
       </button>
     );
   };
@@ -148,12 +148,12 @@ export function Agenda() {
           </div>
         </div>
         <div className="row wrap" style={{ gap: 12, alignItems: 'end' }}>
-          <label className="label ag-field">Sezione
+          {showSections(cls.structure) && <label className="label ag-field">Sezione
             <select className="input" value={curSec === 'all' && allowedSecs.length === 1 ? allowedSecs[0] : curSec} onChange={(e) => setSec(e.target.value as SectionId | 'all')}>
               {allowedSecs.length !== 1 && <option value="all">{admin && !meId ? 'Tutte le sezioni' : 'Tutte le mie sezioni'}</option>}
               {allowedSecs.map((id) => <option key={id} value={id}>{SECTIONS[id].name}</option>)}
             </select>
-          </label>
+          </label>}
           <label className="label ag-field">Mostra
             <select className="input" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
               <option value="prenotati">Prenotazioni</option>
@@ -216,7 +216,7 @@ export function Agenda() {
             <button className="btn ghost" onClick={() => setOpenId(null)} aria-label="Chiudi">Chiudi</button>
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
-            <span className={`badge ${open.sec}`}>{SECTIONS[open.sec].name}</span>
+            <span className={`badge ${open.sec}`}>{groupName(cls, open.sec, open.classId)}</span>
             {open.teacherName && <span className="badge navy-soft">{open.teacherName}</span>}
             {open.booking
               ? <span className={`badge ${BOOKING_META[open.booking.status].cls}`}>{BOOKING_META[open.booking.status].label}</span>
@@ -249,7 +249,7 @@ export function Agenda() {
           <div key={s.id} className="table-row" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) minmax(0,2fr)' }}>
             <span><b>{fmt(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}</b> {s.time}</span>
             <span><b>{kidName(s)}</b>{s.booking?.note && <div className="small muted">{s.booking.note}</div>}</span>
-            <span><span className={`badge ${s.sec}`}>{SECTIONS[s.sec].name}</span></span>
+            <span><span className={`badge ${s.sec}`}>{groupName(cls, s.sec, s.classId)}</span></span>
             <span className="row wrap" style={{ gap: 6 }}>
               <button className="btn ok" onClick={() => setStatus(s.id, 'confermato')}>Conferma</button>
               <button className="btn warn" onClick={() => setStatus(s.id, 'rifiutato')}>Rifiuta</button>

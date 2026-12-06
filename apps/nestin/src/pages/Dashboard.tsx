@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { MENU_WEEK, SCHEDULE, SECTIONS, SECTION_IDS } from '@nestin/shared';
+import { MENU_WEEK, SCHEDULE, SECTIONS, SECTION_IDS, useClasses } from '@nestin/shared';
 import { useStore } from '../store';
 
 const BAR = new Proxy({} as Record<string, string>, { get: (_t, id) => `var(--${String(id)})` });
@@ -10,21 +10,24 @@ export function Dashboard() {
   const today = MENU_WEEK[4];
   const toPay = kids.filter((k) => pay[k.id] !== 'paid').length;
   const meals = kids.length - kids.filter((k) => absMon[k.id]).length;
+  const cls = useClasses();
+  /** Riquadri delle presenze: per sezione, oppure per classe se la scuola usa solo le classi. */
+  const groups = cls.structure === 'solo_classi'
+    ? cls.classes.map((c) => ({ key: `c${c.id}`, sec: c.sec, tag: 'Classe', name: c.name, desc: '', all: kids.filter((k) => c.kidIds.includes(k.id)) }))
+    : SECTION_IDS.map((id) => ({ key: id, sec: id, tag: SECTIONS[id].tag, name: SECTIONS[id].name, desc: SECTIONS[id].desc, all: kids.filter((k) => k.sec === id) }));
 
   return (
     <section className="stack" style={{ gap: 24 }}>
       <div className="grid3">
-        {SECTION_IDS.map((id) => {
-          const all = kids.filter((k) => k.sec === id);
-          const pres = all.filter((k) => k.present).length;
-          const s = SECTIONS[id];
+        {groups.map((g) => {
+          const pres = g.all.filter((k) => k.present).length;
           return (
-            <button key={id} className="section-card" onClick={() => nav('/presenze', { state: { sec: id } })}>
-              <span className={`badge ${id}`} style={{ alignSelf: 'flex-start' }}>{s.tag}</span>
-              <span className="big" style={{ fontSize: 32 }}>{s.name}</span>
-              <span className="muted small">{s.desc}</span>
-              <span style={{ fontSize: 17 }}><b>{pres}</b> presenti su {all.length}</span>
-              <span className="bar"><span style={{ background: BAR[id], width: Math.round((pres / all.length) * 100) + '%' }} /></span>
+            <button key={g.key} className="section-card" onClick={() => nav('/presenze', { state: { sec: g.sec } })}>
+              <span className={`badge ${g.sec ?? ''}`} style={{ alignSelf: 'flex-start' }}>{g.tag}</span>
+              <span className="big" style={{ fontSize: 32 }}>{g.name}</span>
+              {g.desc && <span className="muted small">{g.desc}</span>}
+              <span style={{ fontSize: 17 }}><b>{pres}</b> presenti su {g.all.length}</span>
+              <span className="bar"><span style={{ background: g.sec ? BAR[g.sec] : 'var(--navy)', width: (g.all.length ? Math.round((pres / g.all.length) * 100) : 0) + '%' }} /></span>
             </button>
           );
         })}
