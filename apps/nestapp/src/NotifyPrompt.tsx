@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useCloud, usePref } from '@nestin/shared';
-import { enablePush, permission, prefetchVapid, pushSupport } from './push';
+import { openInstallGuide } from './install';
+import { PUSH_OFF_PREF, enablePush, permission, prefetchVapid, pushSupport } from './push';
 
 const LATER_DAYS = 7;
 /** Apre il popup da altri punti dell'app (es. dopo una prenotazione). */
@@ -28,6 +29,7 @@ export function NotifyPrompt() {
   }, []);
   /** "Non ora" è salvato sull'account della famiglia (Supabase), non nel browser. */
   const [later, setLater] = usePref<number>('notifichePiuTardi', 0);
+  const [, setOff] = usePref<boolean>(PUSH_OFF_PREF, false);
   const cloud = useCloud();
   useEffect(() => {
     if (cloud.role !== 'family') return;
@@ -47,6 +49,7 @@ export function NotifyPrompt() {
   const enable = async () => {
     setBusy(true);
     const err = await enablePush();
+    if (!err) setOff(false);
     setBusy(false);
     setMsg(err ? { ok: false, text: err } : { ok: true, text: 'Fatto! Riceverete un promemoria 2 giorni prima del colloquio.' });
     if (!err) setTimeout(() => setOpen(false), 1800);
@@ -63,9 +66,10 @@ export function NotifyPrompt() {
             <ol className="ios-steps">
               <li>Toccate <b>Condividi</b> (il quadrato con la freccia in su) in basso in Safari.</li>
               <li>Scegliete <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>.</li>
-              <li>Aprite NestApp dall’icona sulla Home e toccate <b>Attiva notifiche</b>.</li>
+              <li>Aprite NestApp dall’icona sulla Home, rientrate con il codice e toccate <b>Attiva notifiche</b>.</li>
             </ol>
-            <button className="pbtn primary" onClick={notNow}>Ho capito</button>
+            <button className="pbtn primary" onClick={() => { notNow(); openInstallGuide(); }}>Apri la guida completa</button>
+            <button className="pbtn outline" onClick={notNow}>Più tardi</button>
           </>
         ) : sup === 'unsupported' ? (
           <>

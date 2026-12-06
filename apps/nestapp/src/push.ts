@@ -9,6 +9,9 @@ import { supabase } from '@nestin/shared';
  * iPhone/iPad: le notifiche web funzionano solo da iOS 16.4 e solo se l'app è stata aggiunta
  * alla schermata Home (in Safari, Condividi → Aggiungi alla schermata Home) e aperta da lì.
  */
+/** Preferenza sull'account (Supabase, user_prefs): il genitore ha spento le notifiche dall'app. */
+export const PUSH_OFF_PREF = 'notificheSpente';
+
 /** Tenuta solo in memoria finché l'app è aperta (nel browser non si salva niente). */
 let keyCache: string | null = null;
 async function vapidKey(): Promise<string | null> {
@@ -105,6 +108,26 @@ export async function syncPush(): Promise<void> {
     const sub = await subscribe(reg);
     if (sub) await saveSubscription(sub);
   } catch { /* ignore */ }
+}
+
+export type PushStatus =
+  | 'on'           // attive su questo telefono
+  | 'off'          // non attive (mai attivate o spente dal genitore)
+  | 'blocked'      // bloccate nelle impostazioni del telefono/browser
+  | 'ios-install'  // iPhone: prima va installata l'app
+  | 'unsupported';
+
+/** Stato delle notifiche su questo telefono, per mostrarlo al genitore. */
+export async function pushStatus(off: boolean): Promise<PushStatus> {
+  const sup = pushSupport();
+  if (sup !== 'ok') return sup;
+  if (Notification.permission === 'denied') return 'blocked';
+  if (Notification.permission !== 'granted' || off) return 'off';
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    return sub ? 'on' : 'off';
+  } catch { return 'off'; }
 }
 
 /** All'uscita dall'account: il telefono smette di ricevere le notifiche di questa famiglia. */

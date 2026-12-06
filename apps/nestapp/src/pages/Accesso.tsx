@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BrandMark, signInWithCode, signOut, useCloud } from '@nestin/shared';
 import { disablePush } from '../push';
+import { InstallCard } from '../InstallGuide';
+import { useNavigate } from 'react-router-dom';
 
 
 /** "k7mq3xpa" → "K7MQ-3XPA" mentre si scrive. */
@@ -19,7 +21,7 @@ const codeFromLink = (): string => {
  * Primo accesso del genitore: scrive il codice che gli ha dato la scuola e
  * l'app si apre sul proprio figlio. L'accesso resta salvato sul telefono.
  */
-export function CodeLogin({ onDemo }: { onDemo: () => void }) {
+export function CodeLogin({ onGuide }: { onGuide: () => void }) {
   const cloud = useCloud();
   const [code, setCode] = useState(codeFromLink);
   const [err, setErr] = useState<string | null>(null);
@@ -65,10 +67,11 @@ export function CodeLogin({ onDemo }: { onDemo: () => void }) {
       <div className="small muted" style={{ textAlign: 'center' }}>
         Non avete il codice? Chiedetelo in segreteria.
         <br />
-        <button type="button" className="linkish" onClick={onDemo}>
-          Guarda la demo con dati di esempio
+        <button type="button" className="linkish" onClick={onGuide}>
+          Come si prenota il colloquio? Guardate la guida
         </button>
       </div>
+      <InstallCard />
     </div>
   );
 }
@@ -76,6 +79,8 @@ export function CodeLogin({ onDemo }: { onDemo: () => void }) {
 /** Menu in alto a destra: esci (o torna all'accesso dalla demo). */
 export function AccountMenu({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
   const [open, setOpen] = useState(false);
+  const nav = useNavigate();
+  const go = (to: string) => { setOpen(false); nav(to); };
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -84,7 +89,12 @@ export function AccountMenu({ demo, onExitDemo }: { demo: boolean; onExitDemo: (
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
   if (demo) {
-    return <button type="button" className="pbtn outline" style={{ width: 'auto', minHeight: 40, padding: '0 14px', fontSize: 14 }} onClick={onExitDemo}>Accedi</button>;
+    return (
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="pbtn outline" style={{ width: 'auto', minHeight: 40, padding: '0 12px', fontSize: 14 }} aria-label="Guida" onClick={() => nav('/guida')}>?</button>
+        <button type="button" className="pbtn outline" style={{ width: 'auto', minHeight: 40, padding: '0 14px', fontSize: 14 }} onClick={onExitDemo}>Accedi</button>
+      </div>
+    );
   }
   return (
     <div ref={box} style={{ position: 'relative' }}>
@@ -93,7 +103,10 @@ export function AccountMenu({ demo, onExitDemo }: { demo: boolean; onExitDemo: (
       </button>
       {open && (
         <div className="pcard" role="dialog" aria-label="Account"
-          style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 50, width: 260, boxShadow: '0 12px 32px rgba(23,48,94,.18)' }}>
+          style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 50, width: 270, boxShadow: '0 12px 32px rgba(23,48,94,.18)' }}>
+          <button type="button" className="menu-item" onClick={() => go('/impostazioni')}>🔔 App e notifiche</button>
+          <button type="button" className="menu-item" onClick={() => go('/guida')}>📖 Come si prenota</button>
+          <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '4px 0', width: '100%' }} />
           <div className="small muted">Siete collegati con il codice della scuola. Uscendo, su questo telefono servirà di nuovo il codice e non arriveranno più notifiche.</div>
           <button type="button" className="pbtn outline" onClick={async () => { await disablePush(); await signOut(); setOpen(false); }}>Esci</button>
         </div>
