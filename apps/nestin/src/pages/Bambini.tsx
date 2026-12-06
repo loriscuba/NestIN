@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PAY_META, SECTIONS, SECTION_IDS, eur2, groupName, initials, useClasses } from '@nestin/shared';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
+import { Modal } from '../Modal';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
@@ -10,7 +11,22 @@ export function Bambini() {
   const { kids, pay, can, courses, enrollments, toggleEnroll, replaceEnroll, school, role, moveKid } = useStore();
   const [moveErr, setMoveErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [selId, setSelId] = useState<number | null>(null);
+  // La scheda aperta sta nella cronologia: il tasto indietro del telefono la chiude
+  const location = useLocation();
+  const navigate = useNavigate();
+  const selId = (location.state as { kid?: number } | null)?.kid ?? null;
+  const pushed = useRef(false);
+  const openKid = (id: number) => {
+    if (selId === id) return;
+    navigate(location.pathname, { state: { kid: id }, replace: selId !== null });
+    if (selId === null) pushed.current = true;
+  };
+  const closeKid = () => {
+    if (pushed.current) { pushed.current = false; navigate(-1); }
+    else navigate(location.pathname, { replace: true, state: null });
+  };
+  useEffect(() => { if (selId === null) pushed.current = false; }, [selId]);
+  useEffect(() => { setMoveErr(null); }, [selId]);
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
   const sel = kids.find((k) => k.id === selId);
   const mine = sel ? enrollments[sel.id] ?? [] : [];
@@ -19,12 +35,13 @@ export function Bambini() {
   const donors = sel ? kids.filter((k) => k.id !== sel.id && (enrollments[k.id] ?? []).length > 0) : [];
 
   return (
-    <section className="split">
+    <section className="kids-page">
       <div className="card" style={{ padding: 20, gap: 10 }}>
         <label className="label" htmlFor="cerca">Cerca un bambino</label>
         <input id="cerca" className="input" placeholder="Nome o cognome" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="kid-grid">
         {list.map((k) => (
-          <button key={k.id} className={`list-btn${selId === k.id ? ' sel' : ''}`} onClick={() => setSelId(k.id)}>
+          <button key={k.id} className={`list-btn${selId === k.id ? ' sel' : ''}`} onClick={() => openKid(k.id)} aria-haspopup="dialog">
             <span className={`avatar ${k.sec}`} style={{ width: 48, height: 48, fontSize: 17 }}>{initials(k.name)}</span>
             <span style={{ display: 'flex', flexDirection: 'column' }}>
               <b>{k.name}</b>
@@ -35,17 +52,25 @@ export function Bambini() {
             </span>
           </button>
         ))}
+        </div>
         {list.length === 0 && <div className="muted">Nessun bambino trovato.</div>}
       </div>
 
-      <div className="card" style={{ gap: 14 }}>
-        {!sel && <div className="muted">Seleziona un bambino per vedere la scheda.</div>}
+      <Modal
+        open={!!sel}
+        onClose={closeKid}
+        labelledBy="scheda-bambino"
+        title={sel && (
+          <span className="row" style={{ gap: 12, flexWrap: 'nowrap' }}>
+            <span className={`avatar ${sel.sec}`} style={{ width: 48, height: 48, fontSize: 17, flex: 'none' }}>{initials(sel.name)}</span>
+            <span className="big" style={{ fontSize: 22, lineHeight: 1.15 }}>{sel.name}</span>
+          </span>
+        )}
+      >
         {sel && (
           <>
-            <div className="row" style={{ gap: 14 }}>
-              <span className={`avatar ${sel.sec}`} style={{ width: 64, height: 64, fontSize: 22 }}>{initials(sel.name)}</span>
+            <div>
               <div>
-                <div className="big" style={{ fontSize: 26 }}>{sel.name}</div>
                 {cls.structure === 'solo_classi' ? (
                   <div className="muted">Classe {groupName(cls, sel.sec, undefined, sel.id)} · {sel.eta}</div>
                 ) : role === 'segreteria' ? (
@@ -123,7 +148,7 @@ export function Bambini() {
             )}
           </>
         )}
-      </div>
+      </Modal>
     </section>
   );
 }
