@@ -1,7 +1,7 @@
 import { supabase } from './cloud';
 
 /**
- * Sezioni visibili, scelte dall'Amministratore in NestIN (pagina Sezioni) e salvate su Supabase
+ * Sezioni visibili, scelte dall'Amministratore in NestIN (pagina Moduli) e salvate su Supabase
  * (tabella section_visibility). Una sezione nascosta sparisce per tutti i ruoli: dal menu,
  * dall'indirizzo e dai dati (regole RLS con private.visible).
  */

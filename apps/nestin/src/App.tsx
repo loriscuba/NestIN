@@ -21,10 +21,11 @@ import { Impostazioni } from './pages/Impostazioni';
 import { Agenda } from './pages/Agenda';
 import { Permessi } from './pages/Permessi';
 import { Moduli } from './pages/Moduli';
-import { Sezioni } from './pages/Sezioni';
 import { MenuButton, Sidebar, useSidebar } from './Sidebar';
 
 const ITEMS = SECTIONS_MAP;
+/** Vecchi indirizzi: la pagina Sezioni è stata unita a Moduli. */
+const LEGACY: Record<string, string> = { '/sezioni': '/moduli' };
 
 export function App() {
   const { role, setRole, can, syncError } = useStore();
@@ -45,7 +46,7 @@ export function App() {
     ? ITEMS.map((i) => (i.key === 'classi' ? { ...i, label: 'Sezioni e maestre', title: 'Sezioni e maestre' } : i))
     : ITEMS;
   const visible = items.filter((i) => can(i.key));
-  const current = items.find((i) => i.path === pathname) ?? items[0];
+  const current = items.find((i) => i.path === (LEGACY[pathname] ?? pathname)) ?? items[0];
   const allowed = visible.some((i) => i.path === current.path);
   /** Prima sezione visibile: ci si torna se si apre una pagina non permessa. */
   const home = (visible.find((i) => i.key === 'panoramica') ?? visible.find((i) => i.key === 'colloqui') ?? visible[0])?.path ?? '/';
@@ -118,7 +119,7 @@ export function App() {
             <Route path="/impostazioni" element={<Impostazioni />} />
             <Route path="/utenti" element={<Utenti />} />
             <Route path="/permessi" element={<Permessi />} />
-            <Route path="/sezioni" element={<Sezioni />} />
+            <Route path="/sezioni" element={<Navigate to="/moduli" replace />} />
             <Route path="/moduli" element={<Moduli />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

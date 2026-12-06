@@ -47,7 +47,7 @@ export function Permessi() {
                   <tr key={s.key} style={{ borderTop: '1px solid var(--line)', opacity: off ? 0.55 : 1 }}>
                     <td style={{ padding: '10px 8px 10px 0' }}>
                       <strong>{s.label}</strong>
-                      {off && <div className="small muted">{hidden ? 'Sezione nascosta (vedi Sezioni)' : 'Modulo spento dal superuser'}</div>}
+                      {off && <div className="small muted">{hidden ? 'Nascosta in Moduli' : 'Modulo spento dal superuser'}</div>}
                     </td>
                     {ROLES.map((r) => (
                       <td key={r} style={{ padding: 8, textAlign: 'center' }}>
