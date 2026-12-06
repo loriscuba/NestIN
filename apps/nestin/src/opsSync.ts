@@ -25,6 +25,9 @@ const nowHHMM = (): string =>
 const shortDate = (iso: string): string =>
   new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' }).format(new Date(iso)).replace('.', '');
 
+/** Risposta richiesta alle famiglie: testo del pulsante e di quando hanno risposto. */
+export interface NoticeAsk { action: string; done: string }
+
 export interface OpsData {
   attendance: Record<number, { present: boolean; ingresso: string }>;
   diary: Record<number, DiaryEntry[]>;
@@ -38,20 +41,21 @@ export interface OpsData {
   attGen?: boolean;
 }
 
-const TABLES = ['attendance', 'diary_entries', 'diary_flags', 'meal_absences', 'fee_status', 'notices', 'app_settings'];
+const TABLES = ['attendance', 'diary_entries', 'diary_flags', 'meal_absences', 'fee_status', 'notices', 'notice_replies', 'app_settings'];
 
 /** Legge tutto quello che il ruolo può vedere; una tabella non permessa resta semplicemente vuota. */
 async function fetchOps(): Promise<OpsData> {
   const sb = supabase!;
   const today = todayRome();
-  const [att, de, df, ma, fs, no, st] = await Promise.all([
+  const [att, de, df, ma, fs, no, st, nr] = await Promise.all([
     sb.from('attendance').select('kid_id, present, ingresso').eq('day', today),
     sb.from('diary_entries').select('kid_id, time, text').eq('day', today).order('time'),
     sb.from('diary_flags').select('kid_id, cacca, nanna').eq('day', today),
     sb.from('meal_absences').select('kid_id').eq('day', mealDay()),
     sb.from('fee_status').select('kid_id, status, reminded'),
-    sb.from('notices').select('id, title, body, target, action, done_label, date_label, created_at').order('created_at', { ascending: false }),
-    sb.from('app_settings').select('key, value')
+    sb.from('notices').select('*').order('created_at', { ascending: false }),
+    sb.from('app_settings').select('key, value'),
+    sb.from('notice_replies').select('notice_id')
   ]);
   const errs = [att, de, df, ma, fs, no, st].filter((r) => r.error);
   if (errs.length === 7) throw errs[0].error;
@@ -62,10 +66,13 @@ async function fetchOps(): Promise<OpsData> {
   for (const r of ma.data ?? []) out.absMon[r.kid_id] = true;
   for (const r of fs.data ?? []) { out.pay[r.kid_id] = r.status as PayStatus; if (r.reminded) out.reminded[r.kid_id] = true; }
   const dayAgo = Date.now() - 86400000;
+  const replies: Record<number, number> = {};
+  for (const r of nr.data ?? []) replies[r.notice_id] = (replies[r.notice_id] ?? 0) + 1;
   out.notices = (no.data ?? []).map((r) => ({
     id: r.id, title: r.title, body: r.body, target: r.target as NoticeTarget,
     action: r.action ?? undefined, doneLabel: r.done_label ?? undefined,
-    date: r.date_label || shortDate(r.created_at), fresh: new Date(r.created_at).getTime() > dayAgo
+    date: r.date_label || shortDate(r.created_at), fresh: new Date(r.created_at).getTime() > dayAgo,
+    author: r.author_name || undefined, replies: replies[r.id] ?? 0
   }));
   for (const r of st.data ?? []) {
     if (r.key === 'meal_cost') out.costoPasto = String(r.value);
@@ -89,8 +96,12 @@ export const opsWrite = {
       : supabase!.from('meal_absences').delete().eq('kid_id', kidId).eq('day', mealDay()),
   fees: (rows: { kid_id: number; status: PayStatus; reminded: boolean }[]) =>
     supabase!.from('fee_status').upsert(rows.map((r) => ({ ...r, updated_at: new Date().toISOString() }))),
-  notice: (title: string, body: string, target: NoticeTarget) =>
-    supabase!.from('notices').insert({ title, body, target, date_label: shortDate(new Date().toISOString()) }),
+  notice: (title: string, body: string, target: NoticeTarget, ask?: NoticeAsk) =>
+    supabase!.from('notices').insert({
+      title, body, target, date_label: shortDate(new Date().toISOString()),
+      action: ask?.action ?? null, done_label: ask?.done ?? null
+    }),
+  noticeDelete: (id: number) => supabase!.from('notices').delete().eq('id', id),
   setting: (key: 'meal_cost' | 'costs' | 'attestazioni', section: string, value: unknown) =>
     supabase!.from('app_settings').upsert({ key, section, value, updated_at: new Date().toISOString() })
 };
