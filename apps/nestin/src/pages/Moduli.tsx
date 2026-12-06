@@ -1,8 +1,16 @@
 import { useState } from 'react';
-import { NESTAPP_SECTIONS, type VisibilityApp } from '@nestin/shared';
-import { CONFIGURABLE, MODULES, usePerms, type SectionKey } from '../permissions';
+import { NESTAPP_SECTIONS, nestappModuleKey, type VisibilityApp } from '@nestin/shared';
+import { CONFIGURABLE, SECTIONS_MAP, usePerms } from '../permissions';
 
-interface Row { key: string; label: string; why: string; module?: string }
+interface Row {
+  key: string;
+  label: string;
+  why: string;
+  /** Interruttore del superuser per questa riga (chiave in app_modules) */
+  module?: string;
+  /** Modulo del gestionale da cui dipende (solo NestApp): se è spento, la sezione sparisce anche qui */
+  parent?: string;
+}
 
 /**
  * Moduli dell'applicazione, in un'unica pagina (prima erano due: Sezioni e Moduli).
@@ -23,16 +31,21 @@ export function Moduli() {
     setErr(await fn());
     setBusy(null);
   };
-  const isModule = (key: string) => MODULES.some((m) => m.key === key);
+  const parentLabel = (key?: string) => SECTIONS_MAP.find((x) => x.key === key)?.label ?? key;
 
   const list = (app: VisibilityApp, rows: Row[]) => (
     <div className="stack" style={{ gap: 8 }}>
       {rows.map((r) => {
-        const off = !!r.module && modules[r.module] === false;
+        const selfOff = !!r.module && modules[r.module] === false;
+        const parentOff = !!r.parent && modules[r.parent] === false;
+        const off = selfOff || parentOff;
         const on = visible[app][r.key] !== false;
-        /** Il superuser accende/spegne il modulo dalla riga del gestionale (in NestApp si vede solo l'effetto). */
-        const canSwitch = superuser && app === 'nestin' && !!r.module && isModule(r.module);
+        /** Il superuser accende/spegne il modulo della riga, sia nel gestionale sia in NestApp. */
+        const canSwitch = superuser && !!r.module;
         const state = off ? 'modulo spento' : on ? 'visibile' : 'nascosto';
+        const note = parentOff && !selfOff
+          ? `Spento insieme al modulo ${parentLabel(r.parent)} del gestionale. `
+          : off && !superuser ? 'Spento dal superuser: per ora non si può mostrare. ' : '';
         return (
           <div key={r.key} className="row" style={{ gap: 8, alignItems: 'stretch', flexWrap: 'wrap' }}>
             <label className={`flagchk${on && !off ? ' on' : ''}`}
@@ -42,15 +55,15 @@ export function Moduli() {
               <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <b>{r.label} · {state}</b>
                 <span className="small" style={{ fontWeight: 400 }}>
-                  {off && !superuser ? 'Spento dal superuser: per ora non si può mostrare. ' : ''}{r.why}
+                  {note}{r.why}
                 </span>
               </span>
             </label>
             {canSwitch && (
-              <label className={`flagchk${!off ? ' on' : ''}`} style={{ borderRadius: 16, fontWeight: 600 }}
+              <label className={`flagchk${!selfOff ? ' on' : ''}`} style={{ borderRadius: 16, fontWeight: 600 }}
                 title="Solo il superuser: un modulo spento sparisce per tutti, anche per gli Amministratori.">
-                <input type="checkbox" checked={!off} disabled={busy === `mod-${r.module}`}
-                  onChange={(e) => void run(`mod-${r.module}`, () => setModule(r.module as SectionKey, e.target.checked))} />
+                <input type="checkbox" checked={!selfOff} disabled={busy === `mod-${r.module}`}
+                  onChange={(e) => void run(`mod-${r.module}`, () => setModule(r.module!, e.target.checked))} />
                 Modulo acceso
               </label>
             )}
@@ -61,9 +74,9 @@ export function Moduli() {
   );
 
   const nestin: Row[] = CONFIGURABLE.map((s) => ({ key: s.key, label: s.label, why: s.why, module: s.module ? s.key : undefined }));
-  const nestapp: Row[] = NESTAPP_SECTIONS.map((s) => ({ key: s.key, label: s.label, why: s.why, module: s.module }));
+  const nestapp: Row[] = NESTAPP_SECTIONS.map((s) => ({ key: s.key, label: s.label, why: s.why, module: nestappModuleKey(s.key), parent: s.module }));
   const shown = (app: VisibilityApp, rows: Row[]) =>
-    rows.filter((r) => visible[app][r.key] !== false && !(r.module && modules[r.module] === false)).length;
+    rows.filter((r) => visible[app][r.key] !== false && !(r.module && modules[r.module] === false) && !(r.parent && modules[r.parent] === false)).length;
 
   return (
     <div className="stack">
@@ -76,8 +89,9 @@ export function Moduli() {
         </div>
         {superuser && (
           <div className="small muted">
-            Come superuser hai anche l’interruttore <b>Modulo acceso</b>: un modulo spento non si può riattivare
-            nemmeno dall’Amministratore.
+            Come superuser hai anche l’interruttore <b>Modulo acceso</b>, nel gestionale e nell’app famiglie: un modulo spento
+            non si può riattivare nemmeno dall’Amministratore. Nell’app famiglie una sezione si spegne anche quando è spento
+            il modulo del gestionale da cui dipende.
           </div>
         )}
         {!live && <div className="badge warn" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>Demo senza server: le modifiche restano solo in questa scheda e non vengono salvate.</div>}

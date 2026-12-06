@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { DEMO_NESTAPP_VISIBLE, loadVisibility, saveVisibility, subscribeTables, supabase, useCloud, type VisibilityApp, type VisibilityMap } from '@nestin/shared';
+import { DEMO_NESTAPP_VISIBLE, NESTAPP_SECTIONS, nestappModuleKey, loadVisibility, saveVisibility, subscribeTables, supabase, useCloud, type VisibilityApp, type VisibilityMap } from '@nestin/shared';
 import type { Role } from './store';
 
 /**
@@ -69,7 +69,10 @@ const DEFAULT_PERMS: Perms = {
   segreteria: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, s.roles.includes('segreteria')])),
   maestra: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, s.roles.includes('maestra')]))
 };
-const DEFAULT_MODULES: Record<string, boolean> = Object.fromEntries(MODULES.map((m) => [m.key, true]));
+const DEFAULT_MODULES: Record<string, boolean> = Object.fromEntries([
+  ...MODULES.map((m) => [m.key, true]),
+  ...NESTAPP_SECTIONS.map((s) => [nestappModuleKey(s.key), true])
+]);
 /** Demo senza server: in NestIN tutto visibile, in NestApp solo Colloqui. */
 const DEFAULT_VISIBLE: VisibilityMap = { nestin: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, true])), nestapp: { ...DEMO_NESTAPP_VISIBLE } };
 
@@ -84,7 +87,7 @@ interface PermsCtx {
   /** Il ruolo indicato vede la sezione? (modulo acceso + permesso del ruolo, o sezione riservata) */
   canRole: (role: Role, key: SectionKey) => boolean;
   setPerm: (role: Role, key: SectionKey, allowed: boolean) => Promise<string | null>;
-  setModule: (key: SectionKey, enabled: boolean) => Promise<string | null>;
+  setModule: (key: string, enabled: boolean) => Promise<string | null>;
   setVisible: (app: VisibilityApp, key: string, visible: boolean) => Promise<string | null>;
 }
 

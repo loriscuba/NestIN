@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { BrandMark, DEMO_NESTAPP_VISIBLE, SECTIONS, classOfKid, cloudConfigured, firstName, loadVisibility, readPref, subscribeTables, supabase, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
+import { BrandMark, DEMO_NESTAPP_VISIBLE, nestappModuleKey, SECTIONS, classOfKid, cloudConfigured, firstName, loadVisibility, readPref, subscribeTables, supabase, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -49,7 +49,7 @@ function useHidden(): Set<string> {
   return hidden;
 }
 
-/** Moduli spenti dal superuser in NestIN: spariscono anche qui. */
+/** Moduli spenti dal superuser (del gestionale o della singola sezione di NestApp): spariscono anche qui. */
 function useModulesOff(): Set<string> {
   const cloud = useCloud();
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -119,7 +119,7 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
   const myClass = classOfKid(cls, child.id);
   const off = useModulesOff();
   const hidden = useHidden();
-  const shown = SECTIONS_APP.filter((s) => !hidden.has(s.key) && !off.has(s.module));
+  const shown = SECTIONS_APP.filter((s) => !hidden.has(s.key) && !off.has(s.module) && !off.has(nestappModuleKey(s.key)));
   const tabs = shown;
   const visibleTo = new Set(tabs.map((t) => t.to));
   return (
