@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, DEMO_NESTAPP_VISIBLE, SECTIONS, classOfKid, cloudConfigured, firstName, loadVisibility, subscribeTables, supabase, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrandMark, DEMO_NESTAPP_VISIBLE, SECTIONS, classOfKid, cloudConfigured, firstName, loadVisibility, readPref, subscribeTables, supabase, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
 import { useStore } from './store';
 import { Oggi } from './pages/Oggi';
 import { Assenza } from './pages/Assenza';
@@ -11,7 +11,10 @@ import { Rette } from './pages/Rette';
 import { Colloqui } from './pages/Colloqui';
 import { CodeLogin, AccountMenu } from './pages/Accesso';
 import { NotifyPrompt } from './NotifyPrompt';
-import { syncPush } from './push';
+import { PUSH_OFF_PREF, syncPush } from './push';
+import { InstallSheet } from './InstallGuide';
+import { Guida } from './pages/Guida';
+import { Impostazioni } from './pages/Impostazioni';
 
 /**
  * Sezioni dell'app genitori. Quali si vedono lo decide l'Amministratore in NestIN (pagina Sezioni,
@@ -74,16 +77,40 @@ export function App() {
   useSchoolSectionsSync(cloud.role === 'family' ? cloud.userId : null);
   const [demo, setDemo] = useState(false); // demo: solo in memoria, ricaricando si torna all'accesso
   const family = cloud.role === 'family';
-  useEffect(() => { if (family) void syncPush(); }, [family, cloud.userId]);
+  const [guide, setGuide] = useState(false); // guida alla prenotazione dalla schermata di accesso
+  // Riallinea l'iscrizione alle notifiche, se il genitore non le ha spente dall'app.
+  useEffect(() => {
+    if (!family) return;
+    let alive = true;
+    void readPref(cloud.userId, PUSH_OFF_PREF, false).then((off) => { if (alive && !off) void syncPush(); });
+    return () => { alive = false; };
+  }, [family, cloud.userId]);
 
   // Con il collegamento attivo, il genitore entra solo con il codice della scuola (o guarda la demo).
   if (cloudConfigured && cloud.role === 'loading') return <Shell><div className="phone-body"><div className="muted" style={{ margin: 'auto' }}>Caricamento…</div></div></Shell>;
-  if (cloudConfigured && !family && !demo) return <Shell><CodeLogin onDemo={() => setDemo(true)} /></Shell>;
+  if (cloudConfigured && !family && !demo) {
+    if (guide) {
+      return (
+        <Shell>
+          <div className="phone-body guide">
+            <Guida backLabel="Torna all’accesso" onBack={() => setGuide(false)} onDemo={() => { setGuide(false); setDemo(true); }} />
+          </div>
+        </Shell>
+      );
+    }
+    return <Shell><CodeLogin onGuide={() => setGuide(true)} /></Shell>;
+  }
   return <Main demo={!family} onExitDemo={() => setDemo(false)} />;
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="stage"><div className="phone">{children}</div></div>;
+  return <div className="stage"><div className="phone">{children}<InstallSheet /></div></div>;
+}
+
+function GuidaRoute() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  return <Guida onBack={() => (loc.key === 'default' ? nav('/') : nav(-1))} />;
 }
 
 function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
@@ -121,6 +148,8 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
         <Routes>
           {shown.length === 0 && <Route path="*" element={<div className="muted" style={{ margin: 'auto' }}>Al momento non ci sono sezioni attive.</div>} />}
           {shown.map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
+          <Route path="/guida" element={<GuidaRoute />} />
+          <Route path="/impostazioni" element={<Impostazioni />} />
           {HIDDEN_SUBPAGES.filter((p) => visibleTo.has(p.parent)).map((p) => <Route key={p.to} path={p.to} element={p.element} />)}
           {shown.length > 0 && <Route path="*" element={<Navigate to={shown[0].to} replace />} />}
         </Routes>

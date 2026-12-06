@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { BOOKING_META, CHANGE_DAYS, canChange, fmtDate, isFree, meetingsToday, slotVisibleTo, useClasses, useCloud, useMeetings } from '@nestin/shared';
+import { Link } from 'react-router-dom';
+import { BOOKING_META, CHANGE_DAYS, canChange, fmtDate, isFree, meetingsToday, slotVisibleTo, useClasses, useCloud, useMeetings, usePref } from '@nestin/shared';
+import { InstallCard } from '../InstallGuide';
 import { useStore } from '../store';
 import { notifyWanted, openNotifyPrompt } from '../NotifyPrompt';
 
@@ -13,6 +15,7 @@ export function Colloqui() {
   const cloud = useCloud();
   const { slots, book, cancel, error } = useMeetings();
   const cls = useClasses();
+  const [installLater, setInstallLater] = usePref<number>('installaPiuTardi', 0);
   const [moving, setMoving] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const today = meetingsToday();
@@ -35,7 +38,8 @@ export function Colloqui() {
       <h2 style={{ fontSize: 22 }}>Colloqui con la maestra</h2>
       <div className="small muted">
         {teachers.length === 1 ? `Orari di ${teachers[0]}. ` : ''}
-        Prenotate un orario: la maestra conferma la richiesta. Potete modificare o annullare fino a {CHANGE_DAYS} giorni prima.
+        Prenotate un orario: la maestra conferma la richiesta. Potete modificare o annullare fino a {CHANGE_DAYS} giorni prima.{' '}
+        <Link to="/guida" style={{ color: 'var(--navy)', fontWeight: 700 }}>Come funziona?</Link>
       </div>
       {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{error}</div>}
       {logged && notifyWanted() && (
@@ -44,6 +48,7 @@ export function Colloqui() {
           <span><b>Attivate il promemoria</b><br /><span className="small">Vi avvisiamo 2 giorni prima del colloquio.</span></span>
         </button>
       )}
+      {Date.now() - installLater > 7 * 86400000 && <InstallCard onLater={() => setInstallLater(Date.now())} />}
       {refused.map((s) => (
         <div key={s.id} className="pcard" style={{ background: 'var(--bad-bg)', color: 'var(--bad-fg)', border: 0 }}>
           {s.teacherName ?? 'La maestra'} non può il {fmtDate(s.date)} alle {s.time}: scegliete un altro orario.

@@ -46,3 +46,9 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
   };
   return [value, set];
 }
+
+/** Legge una preferenza aspettando che quelle dell'utente siano arrivate da Supabase (fuori dai componenti). */
+export async function readPref<T>(userId: string | undefined, key: string, fallback: T): Promise<T> {
+  if (userId && supabase) await load(userId);
+  return (key in cache ? cache[key] : fallback) as T;
+}
