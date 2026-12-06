@@ -8,6 +8,7 @@ export * from './invoices';
 export * from './school';
 export * from './cloud';
 export { CloudAccount } from './CloudAccount';
+export { PasswordInput } from './PasswordInput';
 export * from './classes';
 export { LoginScreen, ChangePasswordScreen, ResetPasswordScreen, isDemoMode, leaveDemoMode } from './LoginScreen';
 export * from './prefs';

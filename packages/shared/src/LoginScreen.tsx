@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BrandMark } from './BrandMark';
+import { PasswordInput } from './PasswordInput';
 import { Login } from './CloudAccount';
 import { cancelPasswordReset, changePassword, cloudConfigured, finishPasswordReset, pingCloud, signOut, useCloud } from './cloud';
 
@@ -98,9 +99,9 @@ export function ChangePasswordScreen() {
             almeno 10 caratteri, con lettere e numeri. Non riusare password di altri siti.
           </div>
         </div>
-        <input className="input" type="password" autoComplete="new-password" placeholder="Nuova password" aria-label="Nuova password"
+        <PasswordInput autoComplete="new-password" placeholder="Nuova password" aria-label="Nuova password"
           value={pw} onChange={(e) => setPw(e.target.value)} required />
-        <input className="input" type="password" autoComplete="new-password" placeholder="Ripeti la nuova password" aria-label="Ripeti la nuova password"
+        <PasswordInput autoComplete="new-password" placeholder="Ripeti la nuova password" aria-label="Ripeti la nuova password"
           value={pw2} onChange={(e) => setPw2(e.target.value)} required />
         {err && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{err}</div>}
         <button className="btn primary" disabled={busy}>{busy ? 'Salvataggio…' : 'Salva e entra'}</button>
@@ -136,9 +137,9 @@ export function ResetPasswordScreen() {
           <h1 style={{ margin: 0, fontSize: 26 }}>Nuova password</h1>
           <div className="muted">Scegli la tua nuova password: almeno 10 caratteri, con lettere e numeri. Non riusare password di altri siti.</div>
         </div>
-        <input className="input" type="password" autoComplete="new-password" placeholder="Nuova password" aria-label="Nuova password"
+        <PasswordInput autoComplete="new-password" placeholder="Nuova password" aria-label="Nuova password"
           value={pw} onChange={(e) => setPw(e.target.value)} required autoFocus />
-        <input className="input" type="password" autoComplete="new-password" placeholder="Ripeti la nuova password" aria-label="Ripeti la nuova password"
+        <PasswordInput autoComplete="new-password" placeholder="Ripeti la nuova password" aria-label="Ripeti la nuova password"
           value={pw2} onChange={(e) => setPw2(e.target.value)} required />
         {err && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{err}</div>}
         <button className="btn primary" disabled={busy}>{busy ? 'Salvataggio…' : 'Salva e entra'}</button>

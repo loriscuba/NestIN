@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { STAFF_ROLE_LABEL, changePassword, cloudConfigured, requestPasswordReset, signIn, signOut, useCloud } from './cloud';
+import { PasswordInput } from './PasswordInput';
 
 const ROLE_LABEL = { staff: 'Gestore', family: 'Famiglia', other: 'Account senza permessi', local: '', loading: '' } as const;
 
@@ -62,7 +63,7 @@ export function Login({ who }: { who: 'gestore' | 'famiglia' }) {
       </div>
       <input className="input" type={who === 'gestore' ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" spellCheck={false}
         placeholder={who === 'gestore' ? 'Nome utente o email' : 'Email'} value={email} onChange={(e) => setEmail(e.target.value)} required />
-      <input className="input" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+      <PasswordInput autoComplete="current-password" placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       {(err || cloud.error) && <div className="badge bad" style={{ whiteSpace: 'normal' }}>{err ?? cloud.error}</div>}
       <button className="btn primary" disabled={busy}>{busy ? 'Accesso…' : 'Accedi'}</button>
       <button type="button" className="btn ghost" style={{ minHeight: 36, fontSize: 14 }} onClick={() => setForgot(true)}>Ho dimenticato la password?</button>
@@ -137,7 +138,7 @@ function Account({ onDone }: { onDone: () => void }) {
       </div>
       {showPw ? (
         <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <input className="input" type="password" autoComplete="new-password" placeholder="Nuova password (min. 10 caratteri, lettere e numeri)" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          <PasswordInput autoComplete="new-password" aria-label="Nuova password" placeholder="Nuova password (min. 10 caratteri, lettere e numeri)" value={pw} onChange={(e) => setPw(e.target.value)} required />
           <button className="btn primary">Salva password</button>
         </form>
       ) : (
