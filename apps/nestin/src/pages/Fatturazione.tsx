@@ -2,14 +2,15 @@ import { useMemo, useState } from 'react';
 import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 import { parseFatturaXml } from '../importXml';
-import { BOLLO_THRESHOLD, DEFAULT_MONTH, SCHOOL_MONTHS, buildLines, cap, itDate, monthOf, type Invoice } from '@nestin/shared';
+import { BILLING_MONTHS, BOLLO_THRESHOLD, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, cap, fillText, invoiceTitle, itDate, monthOf, type Invoice } from '@nestin/shared';
+import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
 const ex = () => import('../exporters');
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 export function Fatturazione() {
-  const { kids, courses, enrollments, school, setSchool, invoices, generateInvoices, cancelInvoices, canCancel } = useStore();
+  const { kids, courses, enrollments, school, setSchool, invoices, generateInvoices, cancelInvoices, canCancel, previewInvoices, extras, plans, payers } = useStore();
   const [monthKey, setMonthKey] = useState(DEFAULT_MONTH);
   const [busy, setBusy] = useState<string | null>(null);
   const [showSchool, setShowSchool] = useState(false);
@@ -24,16 +25,15 @@ export function Fatturazione() {
 
   /** Anteprima se il mese non è ancora fatturato, altrimenti le fatture emesse. */
   const rows = useMemo(() => {
-    if (issued) return issued.map((inv) => ({ kidId: inv.kidId, name: inv.kidName, sec: inv.sec, lines: inv.lines, total: inv.total, inv: inv as Invoice | undefined }));
-    return kids.map((k) => {
-      const b = buildLines(k, enrollments[k.id] ?? [], courses, school, month.label);
-      return { kidId: k.id, name: k.name, sec: k.sec, lines: b.lines, total: b.total, inv: undefined };
-    });
-  }, [issued, kids, enrollments, courses, school, month.label]);
+    const list: Invoice[] = issued ?? previewInvoices(monthKey);
+    return list.map((inv) => ({ key: `${inv.seq}`, kidId: inv.kidId, name: inv.kidName, sec: inv.sec, lines: inv.lines, total: inv.total, preview: inv, inv: issued ? inv : undefined }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issued, monthKey, kids, enrollments, courses, school, extras, plans, payers, invoices]);
+  const kidsBilled = new Set(rows.map((r) => r.kidId)).size;
 
   const by = (kind: string) => sum(rows.flatMap((r) => r.lines.filter((l) => l.kind === kind).map((l) => l.amount)));
   const totRette = by('retta');
-  const totCorsi = by('corso');
+  const totCorsi = by('corso') + by('extra');
   const totBollo = by('bollo');
   const totale = sum(rows.map((r) => r.total));
 
@@ -52,12 +52,12 @@ export function Fatturazione() {
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
             Mese da fatturare
             <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => setMonthKey(e.target.value)}>
-              {SCHOOL_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key] ? ' · emesse' : ''}</option>)}
+              {BILLING_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key] ? ' · emesse' : ''}</option>)}
             </select>
           </label>
           {!issued && (
-            <button className="btn primary" disabled={kids.length === 0} onClick={() => generateInvoices(monthKey)}>
-              Genera {kids.length} fatture di {month.label}
+            <button className="btn primary" disabled={rows.length === 0} onClick={() => generateInvoices(monthKey)}>
+              Genera {rows.length} {rows.length === 1 ? 'fattura' : 'fatture'} di {month.label}
             </button>
           )}
           {issued && (
@@ -66,12 +66,12 @@ export function Fatturazione() {
             </span>
           )}
         </div>
-        {!issued && <div className="muted small">Anteprima: retta della sezione più i corsi assegnati. Data fattura {itDate(`${monthKey}-01`)}, scadenza il {school.dueDay} del mese. Correggi i corsi nella pagina Corsi prima di generare.</div>}
+        {!issued && <div className="muted small">Anteprima: retta della sezione, corsi assegnati e prestazioni una tantum del mese. Data fattura {itDate(`${monthKey}-01`)}, scadenza il {school.dueDay} del mese. Correggi i corsi nella pagina Corsi prima di generare.</div>}
       </div>
 
       <div className="grid4">
-        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Rette</div><div className="big" style={{ fontSize: 32 }}>{eur2(totRette)}</div><div className="muted small">{rows.length} bambini</div></div>
-        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Corsi</div><div className="big" style={{ fontSize: 32 }}>{eur2(totCorsi)}</div><div className="muted small">{rows.filter((r) => r.lines.some((l) => l.kind === 'corso')).length} bambini con corsi</div></div>
+        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Rette</div><div className="big" style={{ fontSize: 32 }}>{eur2(totRette)}</div><div className="muted small">{kidsBilled} bambini</div></div>
+        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Corsi e prestazioni</div><div className="big" style={{ fontSize: 32 }}>{eur2(totCorsi)}</div><div className="muted small">{new Set(rows.filter((r) => r.lines.some((l) => l.kind === 'corso' || l.kind === 'extra')).map((r) => r.kidId)).size} bambini · prestazioni {eur2(by('extra'))}</div></div>
         <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Bollo addebitato</div><div className="big" style={{ fontSize: 32 }}>{eur2(totBollo)}</div><div className="muted small">2 € sopra {eur2(BOLLO_THRESHOLD)}</div></div>
         <div className="card sun" style={{ padding: 22, gap: 4 }}><div className="label" style={{ color: 'var(--warn-fg)' }}>Totale da fatturare</div><div className="big" style={{ fontSize: 32 }}>{eur2(totale)}</div><div className="small" style={{ color: 'var(--warn-fg)' }}>{cap(month.label)}</div></div>
       </div>
@@ -135,19 +135,20 @@ export function Fatturazione() {
 
       <div className="card">
         <h2>{issued ? 'Fatture emesse' : 'Anteprima fatture'}</h2>
-        <div className="table-head" style={{ gridTemplateColumns: cols }}><span>Famiglia</span><span>Retta</span><span>Corsi</span><span>Bollo</span><span>Totale</span><span /></div>
+        <div className="table-head" style={{ gridTemplateColumns: cols }}><span>Famiglia</span><span>Retta</span><span>Corsi e prestazioni</span><span>Bollo</span><span>Totale</span><span /></div>
         {rows.map((r) => {
-          const corsi = r.lines.filter((l) => l.kind === 'corso');
+          const corsi = r.lines.filter((l) => l.kind === 'corso' || l.kind === 'extra');
           const retta = r.lines.find((l) => l.kind === 'retta')?.amount ?? 0;
+          const p = r.preview;
           const bollo = r.lines.find((l) => l.kind === 'bollo')?.amount ?? 0;
           return (
-            <div key={r.kidId} className="table-row" style={{ gridTemplateColumns: cols }}>
+            <div key={r.key} className="table-row" style={{ gridTemplateColumns: cols }}>
               <span style={{ display: 'flex', flexDirection: 'column' }}>
                 <b>Famiglia {lastName(r.name)}</b>
-                <span className="muted small">{r.name} · {SECTIONS[r.sec].name}{r.inv ? ` · n. ${r.inv.number}` : ''}</span>
+                <span className="muted small">{r.name} · {SECTIONS[r.sec]?.name ?? r.sec}{r.inv ? ` · n. ${r.inv.number}` : ''}{p.extraId !== undefined ? ` · fattura a parte: ${invoiceTitle(p)}` : p.months ? ` · ${p.months.length} mesi (${p.monthLabel})` : ''}</span>
               </span>
               <span>{eur2(retta)}</span>
-              <span className="small">{corsi.length ? corsi.map((c) => `${c.desc.split(' – ')[0]} ${eur2(c.amount)}`).join(', ') : <span className="muted">Nessun corso</span>}</span>
+              <span className="small">{corsi.length ? corsi.map((c) => `${c.label ?? c.desc.split(' – ')[0]} ${eur2(c.amount)}`).join(', ') : <span className="muted">Nessun corso</span>}</span>
               <span>{bollo ? eur2(bollo) : '—'}</span>
               <b>{eur2(r.total)}</b>
               <span style={{ justifySelf: 'end' }}>
@@ -162,6 +163,9 @@ export function Fatturazione() {
           );
         })}
       </div>
+
+      <PrestazioniUnaTantum />
+      <PagamentiInTranche />
 
       <div className="card" id="dati-fattura">
         <div className="row between wrap">
@@ -185,7 +189,7 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
   const field = (key: keyof SchoolBilling, label: string) => (
     <label key={key}>
       <span className="label">{label}</span>
-      <input className="input" value={String(value[key])} onChange={(e) => onChange({ ...value, [key]: key === 'dueDay' ? Math.min(28, Math.max(1, Number(e.target.value) || 1)) : key === 'firstNumber' ? Math.max(1, Math.floor(Number(e.target.value)) || 1) : e.target.value })} />
+      <input className="input" value={String(value[key] ?? '')} onChange={(e) => onChange({ ...value, [key]: key === 'dueDay' ? Math.min(28, Math.max(1, Number(e.target.value) || 1)) : key === 'firstNumber' ? Math.max(1, Math.floor(Number(e.target.value)) || 1) : e.target.value })} />
     </label>
   );
   return (
@@ -205,6 +209,19 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
       <div className="muted small" style={{ gridColumn: '1 / -1' }}>
         Esempio: {value.firstNumber}{value.numSuffix}. Nell'XML va solo il numero ({value.firstNumber}): il sezionale lo aggiunge il portale quando scegli Sezionale all'import. Se nello stesso sezionale del gestionale emetti anche altre fatture, metti qui il numero successivo all'ultima emessa
         (es. dopo la 1225/00 scrivi 1226), oppure usa un sezionale dedicato alle rette. NestIN continua sempre dall'ultimo numero che ha già usato.
+      </div>
+      <label style={{ gridColumn: '1 / -1' }}>
+        <span className="label">Testo della retta in fattura</span>
+        <input className="input" value={value.rettaText ?? DEFAULT_RETTA_TEXT} placeholder={DEFAULT_RETTA_TEXT} onChange={(e) => onChange({ ...value, rettaText: e.target.value })} />
+      </label>
+      <label style={{ gridColumn: '1 / -1' }}>
+        <span className="label">Testo di ogni corso in fattura</span>
+        <input className="input" value={value.courseText ?? DEFAULT_COURSE_TEXT} placeholder={DEFAULT_COURSE_TEXT} onChange={(e) => onChange({ ...value, courseText: e.target.value })} />
+      </label>
+      <div className="muted small" style={{ gridColumn: '1 / -1' }}>
+        Puoi usare {'{nome}'} (nome del corso), {'{mese}'}, {'{anno}'} e {'{sezione}'}. Esempio con novembre:
+        “{fillText(value.courseText || DEFAULT_COURSE_TEXT, ['2026-11'], { nome: "Corso Pingu's" })}”, “{fillText(value.rettaText || DEFAULT_RETTA_TEXT, ['2026-11'], { sezione: 'Farm' })}”.
+        Per scrivere “Corso Pingu's, saldo mese di novembre” usa: {'{nome}'}, saldo mese di {'{mese}'}.
       </div>
       <label className="flagchk" style={{ alignSelf: 'end' }}>
         <input type="checkbox" checked={value.bolloToFamily} onChange={(e) => onChange({ ...value, bolloToFamily: e.target.checked })} />

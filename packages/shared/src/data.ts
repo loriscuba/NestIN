@@ -200,5 +200,7 @@ export const SCHOOL_BILLING_DEFAULT: SchoolBilling = {
   dueDay: 10,
   bolloToFamily: true,
   firstNumber: 1,
-  numSuffix: '/00'
+  numSuffix: '/00',
+  rettaText: 'Retta mensile {mese} {anno} – Sezione {sezione}',
+  courseText: '{nome} – {mese} {anno}'
 };

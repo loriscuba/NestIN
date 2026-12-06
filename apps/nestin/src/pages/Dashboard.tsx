@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import {
-  BOOKING_META, MENU_WEEK, SCHEDULE, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, buildLines, eur, fmtDate, groupName, loadMeTeacher,
+  BOOKING_META, MENU_WEEK, SCHEDULE, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, eur, fmtDate, groupName, loadMeTeacher,
   meetingsToday, num, realToday, rettaOf, slotOfTeacher, useClasses, useCloud, useMeetings
 } from '@nestin/shared';
 import { useStore } from '../store';
@@ -14,7 +14,7 @@ const BAR = new Proxy({} as Record<string, string>, { get: (_t, id) => `var(--${
  * con le regole RLS, quindi un riquadro nascosto non avrebbe comunque dati da mostrare.
  */
 export function Dashboard() {
-  const { kids, pay, absMon, can, role, courses, enrollments, invoices, school, costi } = useStore();
+  const { kids, pay, absMon, can, role, courses, enrollments, invoices, costi, previewInvoices } = useStore();
   const nav = useNavigate();
   const cloud = useCloud();
   const cls = useClasses();
@@ -68,7 +68,7 @@ export function Dashboard() {
   const dueMonths = SCHOOL_MONTHS.filter((m) => m.key <= nowKey && !invoices[m.key]?.length);
   const nextMonth = dueMonths[dueMonths.length - 1];
   const toInvoice = nextMonth
-    ? kids.map((k) => buildLines(k, enrollments[k.id] ?? [], courses, school, nextMonth.label).total).filter((t) => t > 0)
+    ? previewInvoices(nextMonth.key).map((i) => i.total).filter((t) => t > 0)
     : [];
   const lastIssuedKey = Object.keys(invoices).filter((k) => invoices[k]?.length).sort().pop();
   const lastIssued = lastIssuedKey ? invoices[lastIssuedKey] : [];

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_MONTH, useSchoolBilling, SECTIONS, cap, eur, eur2, itDate, monthOf, type Invoice, type SchoolBilling } from '@nestin/shared';
+import { DEFAULT_MONTH, invoiceTitle, useSchoolBilling, SECTIONS, cap, eur, eur2, itDate, monthOf, type Invoice, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 
 /** jsPDF si carica solo quando il genitore scarica una fattura. */
@@ -14,7 +14,7 @@ export function Rette() {
   /** Dati di chi fattura: da Supabase se la famiglia ha fatto l'accesso, altrimenti quelli di esempio. */
   const { school } = useSchoolBilling();
   const month = monthOf(DEFAULT_MONTH);
-  const current = invoices.find((i) => i.monthKey === DEFAULT_MONTH);
+  const current = invoices.find((i) => i.monthKey === DEFAULT_MONTH && i.extraId === undefined);
   const amount = current ? current.total : SECTIONS[child.sec].retta;
 
   /** Tiene l'evidenza "Nuova" visibile qualche secondo, poi la segna come vista. */
@@ -64,7 +64,7 @@ export function Rette() {
           return (
             <div key={inv.number} className={`inv-row${isNew ? ' inv-new' : ''}`}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <b>{cap(inv.monthLabel.split(' ')[0])} {inv.monthLabel.split(' ')[1]}</b>
+                <b>{invoiceTitle(inv)}</b>
                 <span className="muted small">n. {inv.number} · {eur2(inv.total)}</span>
                 <span>
                   {isNew ? <span className="badge warn">Nuova</span> : <span className={`badge ${isPaid ? 'ok' : 'warn'}`}>{isPaid ? 'Pagata' : 'Da pagare'}</span>}

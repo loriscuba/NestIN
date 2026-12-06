@@ -10,6 +10,8 @@ import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 import { usePerms, type SectionKey } from './permissions';
 import { opsWrite, useOpsCloud, type NoticeAsk, type OpsData } from './opsSync';
+import { useBillingExtras, type ExtraDraft } from './extrasSync';
+import type { BillingExtra, MonthRange } from '@nestin/shared';
 
 export type Role = 'segreteria' | 'maestra';
 
@@ -61,6 +63,15 @@ interface Store {
   /** Annulla l'ultimo lotto emesso dell'anno (per correggere e rigenerare) */
   cancelInvoices: (monthKey: string) => void;
   canCancel: (monthKey: string) => boolean;
+  /** Prestazioni una tantum (gruppo) e voci manuali (un bambino), fatturate nel mese di competenza */
+  extras: BillingExtra[];
+  saveExtra: (d: ExtraDraft) => Promise<number | null>;
+  removeExtra: (id: number) => Promise<void>;
+  /** Pagamenti in tranche: mesi pagati insieme in una sola fattura, per bambino */
+  plans: Record<number, MonthRange[]>;
+  setPlan: (kidId: number, ranges: MonthRange[]) => Promise<void>;
+  /** Fatture che verrebbero emesse per il mese (anteprima, stessi numeri della generazione) */
+  previewInvoices: (monthKey: string) => Invoice[];
   /** Crea famiglia, bambino e prestazioni da una fattura XML del gestionale (salvati su Supabase) */
   importInvoice: (data: ImportedInvoice) => Promise<{ kid: Kid; courses: Course[]; existing: boolean }>;
   importedKidIds: number[];
@@ -106,6 +117,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const { school, setSchool } = useSchoolBilling(billing);
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
   const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices(billing);
+  const { extras, plans, saveExtra, removeExtra, setPlan, error: extrasError } = useBillingExtras(billing);
   const [catError, setCatError] = useState<string | null>(null);
   const [opsError, setOpsError] = useState<string | null>(null);
   /** Presenze di oggi da Supabase (null = demo in memoria: valgono quelle dentro `kids`). */
@@ -151,6 +163,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Ultimo numero di fattura usato nell'anno (la numerazione riparte a gennaio). */
   const lastSeq = (year: number): number =>
     Math.max(0, ...Object.values(invoices).flat().filter((i) => i.date.startsWith(String(year))).map((i) => i.seq));
+  const previewInvoices = (monthKey: string): Invoice[] =>
+    buildInvoices(monthKey, kids, enrollments, courses, payers, school, Math.max(lastSeq(monthOf(monthKey).year) + 1, school.firstNumber || 1), { extras, plans });
   const canCancel = (monthKey: string): boolean => {
     const batch = invoices[monthKey];
     if (!batch?.length) return false;
@@ -247,7 +261,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       invoices,
       generateInvoices: (monthKey) => {
         if (invoices[monthKey]?.length) return;
-        const batch = buildInvoices(monthKey, kids, enrollments, courses, payers, school, Math.max(lastSeq(monthOf(monthKey).year) + 1, school.firstNumber || 1));
+        const batch = previewInvoices(monthKey);
+        if (!batch.length) return;
         setInvoices((inv) => (inv[monthKey]?.length ? inv : { ...inv, [monthKey]: batch }));
       },
       cancelInvoices: (monthKey) => {
@@ -259,6 +274,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       canCancel,
+      extras, saveExtra, removeExtra, plans, setPlan, previewInvoices,
       importedKidIds: kids.filter((k) => k.importato).map((k) => k.id),
       importInvoice: async (data) => {
         const norm = (s: string) => s.trim().toLowerCase();
@@ -335,9 +351,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await reloadCatalog();
         return null;
       },
-      syncError: invError ?? catError ?? opsError
+      syncError: invError ?? extrasError ?? catError ?? opsError
     }),
-    [role, canRole, kids, kidsView, att, live, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, catError, opsError, cloudAdmin, cloud.role]
+    [role, canRole, kids, kidsView, att, live, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, extras, plans, extrasError, catError, opsError, cloudAdmin, cloud.role]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
