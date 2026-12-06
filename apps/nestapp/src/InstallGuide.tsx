@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { openInstallGuide, useInstall, type Platform } from './install';
+import { iosSafariMajor, openInstallGuide, useInstall, type Platform } from './install';
 
 type Tab = 'android' | 'iphone';
 const tabOf = (p: Platform): Tab => (p === 'ios-safari' || p === 'ios-other' ? 'iphone' : 'android');
@@ -10,6 +10,18 @@ const ShareIcon = () => (
     <path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" fill="none" stroke="#1a73e8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     <path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2" fill="none" stroke="#1a73e8" strokeWidth="2" strokeLinecap="round" />
   </svg>
+);
+/** Pulsanti di Safari disegnati come li vede il genitore. */
+const Key = ({ children, label }: { children: React.ReactNode; label: string }) => (
+  <span className="ios-key" role="img" aria-label={label}>{children}</span>
+);
+const MoreKey = () => <Key label="tre puntini">•••</Key>;
+const MenuKey = () => <Key label="tre righe">☰</Key>;
+const ShareKey = () => <Key label="Condividi"><ShareIcon /></Key>;
+const AddKey = () => (
+  <Key label="Aggiungi alla schermata Home">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="#1d1d1f" strokeWidth="1.8" /><path d="M12 8.5v7M8.5 12h7" stroke="#1d1d1f" strokeWidth="1.8" strokeLinecap="round" /></svg>
+  </Key>
 );
 const Dots = () => <b aria-label="menu con tre puntini" style={{ letterSpacing: 1 }}>⋮</b>;
 
@@ -63,29 +75,47 @@ export function InstallSteps({ onDone }: { onDone?: () => void }) {
           <div className="small muted">Con Samsung Internet: menu ≡ in basso, poi <b>Aggiungi pagina a</b> → <b>Schermata Home</b>.</div>
         </>
       ) : (
-        <>
-          {inst.platform === 'ios-other' && (
-            <div className="badge warn" style={{ whiteSpace: 'normal' }}>
-              State usando un’altra app per navigare: su iPhone conviene aprire NestApp con <b>Safari</b>.
-            </div>
-          )}
-          <ol className="steps">
-            <li>Aprite questa pagina con <b>Safari</b>.</li>
-            <li>Toccate <b>Condividi</b> <ShareIcon /> nella barra in basso (su iPad in alto).</li>
-            <li>Scorrete e scegliete <b>Aggiungi alla schermata Home</b> (se non c’è, toccate prima <b>Altro</b>).</li>
-            <li>Toccate <b>Aggiungi</b> in alto a destra.</li>
-            <li>Aprite NestApp dall’icona col pinguino: solo così arrivano le notifiche. La prima volta vi chiederà di nuovo il codice famiglia.</li>
-          </ol>
-          {inst.platform === 'ios-other' && (
-            <button className="pbtn outline" onClick={copy}>{copied ? 'Indirizzo copiato: incollatelo in Safari' : 'Copia l’indirizzo da aprire in Safari'}</button>
-          )}
-        </>
+        <IosSteps other={inst.platform === 'ios-other'} copied={copied} onCopy={copy} />
       )}
       {inst.platform === 'desktop' && (
         <div className="small muted">State usando un computer: aprite <b>{url.replace(/^https?:\/\//, '')}</b> dal telefono.</div>
       )}
       {msg && <div className="badge ok" role="status" style={{ whiteSpace: 'normal' }}>{msg}</div>}
     </div>
+  );
+}
+
+/**
+ * Passi per iPhone. Safari 26 (iOS 26) nasconde Condividi nel menu •••; prima stava nella barra.
+ * Se il genitore è già in Safari il passo "aprite con Safari" non serve.
+ */
+function IosSteps({ other, copied, onCopy }: { other: boolean; copied: boolean; onCopy: () => void }) {
+  if (other) {
+    return (
+      <>
+        <div className="badge warn" style={{ whiteSpace: 'normal' }}>Su iPhone NestApp si installa da <b>Safari</b>.</div>
+        <ol className="steps">
+          <li>Copiate l’indirizzo con il pulsante qui sotto.</li>
+          <li>Aprite <b>Safari</b>, incollatelo nella barra e aprite la pagina.</li>
+          <li>Toccate <b>Installate NestApp</b> e seguite i passi.</li>
+        </ol>
+        <button className="pbtn primary" onClick={onCopy}>{copied ? 'Copiato! Ora apritelo in Safari' : 'Copia l’indirizzo'}</button>
+      </>
+    );
+  }
+  const v = iosSafariMajor();
+  const old = v !== null && v < 26;
+  return (
+    <ol className="ios-flow">
+      {old ? (
+        <li><span>Toccate <ShareKey /> <b>Condividi</b> nella barra in basso.</span></li>
+      ) : (
+        <li><span>Nella barra in basso toccate <MoreKey /> o <MenuKey /> (accanto all’indirizzo), poi <ShareKey /> <b>Condividi</b>.<br /><span className="muted">Se vedete già <ShareKey /> nella barra, toccate quello.</span></span></li>
+      )}
+      <li><span>Scorrete l’elenco verso il basso e toccate <AddKey /> <b>Aggiungi alla schermata Home</b>.</span></li>
+      <li><span>{old ? '' : <>Lasciate acceso <b>Apri come app web</b> e </>}{old ? 'Toccate' : 'toccate'} <b>Aggiungi</b> in alto a destra.</span></li>
+      <li><span>Aprite NestApp dall’icona col pinguino e rientrate con il codice famiglia: da lì arrivano anche le notifiche.</span></li>
+    </ol>
   );
 }
 
@@ -101,12 +131,20 @@ export function InstallSheet() {
   const close = () => setOpen(false);
   return (
     <div className="sheet-back" role="dialog" aria-modal="true" aria-labelledby="install-title" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="sheet" style={{ maxHeight: '92%', overflowY: 'auto' }}>
-        <div style={{ fontSize: 34 }} aria-hidden>📲</div>
-        <h2 id="install-title">Mettete NestApp sul telefono</h2>
-        <div className="small muted">Un’icona sulla schermata Home, come un’app normale: si apre al volo, resta collegata e riceve i promemoria.</div>
-        <InstallSteps onDone={close} />
-        <button className="pbtn outline" onClick={close}>Chiudi</button>
+      <div className="sheet sheet-scroll">
+        <div className="sheet-main">
+          <div className="row" style={{ gap: 12 }}>
+            <img src="icon-192.png" alt="" width={48} height={48} className="app-icon" />
+            <div>
+              <h2 id="install-title" style={{ fontSize: 21 }}>Installate NestApp</h2>
+              <div className="small muted">Un’icona sulla Home, come un’app.</div>
+            </div>
+          </div>
+          <InstallSteps onDone={close} />
+        </div>
+        <div className="sheet-foot">
+          <button className="pbtn outline" onClick={close}>Chiudi</button>
+        </div>
       </div>
     </div>
   );
@@ -125,7 +163,7 @@ export function InstallCard({ onLater }: { onLater?: () => void }) {
   };
   return (
     <div className="pcard install-card">
-      <span style={{ fontSize: 26 }} aria-hidden>📲</span>
+      <img src="icon-192.png" alt="" width={40} height={40} className="app-icon" />
       <div style={{ flex: '1 1 auto', minWidth: 0 }}>
         <b>Installate NestApp sul telefono</b>
         <div className="small muted">

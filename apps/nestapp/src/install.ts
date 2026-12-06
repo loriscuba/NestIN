@@ -43,6 +43,18 @@ export function platform(): Platform {
   return 'desktop';
 }
 
+/**
+ * Versione di Safari su iPhone (26, 18…). Da iOS 26 lo user agent riporta sempre "OS 18_6",
+ * quindi si guarda "Version/xx", che invece è quella vera. null se non si capisce.
+ */
+export function iosSafariMajor(): number | null {
+  const m = navigator.userAgent.match(/Version\/(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+/** iPhone nel browser (non dall'icona): le barre di Safari coprono il fondo della pagina. */
+export const iosInBrowser = (): boolean => isIos() && !isStandalone();
+
 export type InstallState = {
   /** Aperta dall'icona sulla schermata Home. */
   standalone: boolean;

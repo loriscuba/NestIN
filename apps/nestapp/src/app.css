@@ -70,3 +70,22 @@ body { background: #e9e3d5; }
 .pbtn.outline.small-btn { min-height: 40px; }
 .menu-item { min-height: 44px; border: 0; background: transparent; text-align: left; font-weight: 700; font-size: 15px; color: var(--navy); padding: 0 4px; border-radius: 10px; }
 .menu-item:hover { background: var(--cream); }
+
+/* Guida installazione iPhone */
+.app-icon { flex-shrink: 0; border-radius: 22%; border: 1px solid var(--line); background: #fff; }
+.sheet-scroll { max-height: calc(100% - 32px); padding: 0; gap: 0; }
+.sheet-main { overflow-y: auto; padding: 22px 20px 12px; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.sheet-foot { flex-shrink: 0; padding: 10px 20px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #fff; }
+.ios-flow { margin: 0; padding: 0; list-style: none; counter-reset: st; display: flex; flex-direction: column; gap: 10px; }
+.ios-flow li { counter-increment: st; display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
+.ios-flow li::before { content: counter(st); flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--sun); color: var(--navy); font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.ios-key { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 26px; padding: 0 6px; border-radius: 13px; background: #f2f2f7; box-shadow: inset 0 0 0 1px #d8d8de; vertical-align: -7px; font-size: 12px; letter-spacing: 1px; color: #1d1d1f; font-weight: 800; }
+.ios-key svg { vertical-align: 0 !important; }
+/* Safari 26 nel browser: la barra flottante copre circa 70px in basso */
+@media (max-width: 500px) {
+  .phone { height: 100dvh; }
+  .ios-bar .sheet-foot, .ios-bar .sheet:not(.sheet-scroll) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .ios-bar .tabs { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .ios-bar .phone-body { padding-bottom: 84px; }
+  .ios-bar .sheet-back { align-items: flex-end; }
+}
