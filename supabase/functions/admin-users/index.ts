@@ -64,10 +64,43 @@ Deno.serve(async (req) => {
     return count ?? 0;
   };
 
-  const usernameTaken = async (u: string, exclude = '') => {
-    const { data } = await db.from('staff').select('user_id').eq('username', u).neq('user_id', exclude || '00000000-0000-0000-0000-000000000000').maybeSingle();
-    return !!data;
+  const ROLE_LABEL: Record<string, string> = { admin: 'Amministratore', teacher: 'Insegnante' };
+  type Owner = { kind: 'staff'; name: string; role: string; active: boolean } | { kind: 'family' } | { kind: 'account' };
+  /** Testo leggibile su chi usa già l'email o il nome utente. */
+  const ownerText = (o: Owner) => o.kind === 'staff'
+    ? `${o.name || 'senza nome'}, ${ROLE_LABEL[o.role] ?? o.role}, ${o.active ? 'attivo' : 'disattivato'}`
+    : o.kind === 'family' ? 'un account famiglia di NestApp' : 'un account già registrato (non nel personale)';
+
+  /**
+   * Chi usa già questa email? Si guarda prima nel personale e poi tra tutti gli account di accesso
+   * (famiglie comprese), confrontando in minuscolo. exclude = l'utente in modifica.
+   */
+  const emailOwner = async (email: string, exclude = ''): Promise<Owner | null> => {
+    const st = await db.from('staff').select('user_id, email, name, role, active');
+    if (st.error) throw st.error;
+    const hit = st.data.find((r) => (r.email ?? '').trim().toLowerCase() === email && r.user_id !== exclude);
+    if (hit) return { kind: 'staff', name: hit.name, role: hit.role, active: hit.active };
+    for (let page = 1; page <= 50; page++) {
+      const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) throw error;
+      const u = data.users.find((x) => (x.email ?? '').trim().toLowerCase() === email && x.id !== exclude);
+      if (u) {
+        const fam = await db.from('families').select('id').eq('user_id', u.id).maybeSingle();
+        return fam.data ? { kind: 'family' } : { kind: 'account' };
+      }
+      if (data.users.length < 1000) break;
+    }
+    return null;
   };
+  const usernameOwner = async (u: string, exclude = ''): Promise<Owner | null> => {
+    const { data, error } = await db.from('staff').select('user_id, name, role, active').eq('username', u);
+    if (error) throw error;
+    const hit = data.find((r) => r.user_id !== exclude);
+    return hit ? { kind: 'staff', name: hit.name, role: hit.role, active: hit.active } : null;
+  };
+  const emailTakenMsg = (o: Owner) => `Esiste già un utente con questa email: ${ownerText(o)}.`;
+  const usernameTakenMsg = (o: Owner) => `Questo nome utente è già usato da ${ownerText(o)}.`;
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
   /**
    * Il superuser (Loris) non si tocca: nessun altro può cambiargli nome utente, ruolo, stato o password.
@@ -87,16 +120,33 @@ Deno.serve(async (req) => {
       case 'list':
         return reply({ users: await list() });
 
+      // Controllo in tempo reale dal form: email e/o nome utente già usati?
+      case 'check': {
+        const out: { email?: string | null; username?: string | null } = {};
+        if (typeof body.email === 'string') {
+          const email = body.email.trim().toLowerCase();
+          const o = EMAIL_RE.test(email) ? await emailOwner(email, userId) : null;
+          out.email = o ? emailTakenMsg(o) : null;
+        }
+        if (typeof body.username === 'string') {
+          const u = cleanUsername(body.username);
+          const o = u ? await usernameOwner(u, userId) : null;
+          out.username = u === false ? USERNAME_RULE : o ? usernameTakenMsg(o) : null;
+        }
+        return reply(out);
+      }
+
       case 'create': {
         const email = String(body.email ?? '').trim().toLowerCase();
         const name = String(body.name ?? '').trim();
         const role = body.role as Role;
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("L'email non è valida.");
+        if (!EMAIL_RE.test(email)) return fail("L'email non è valida.");
         if (!name) return fail('Scrivi nome e cognome.');
         if (!ROLES.includes(role)) return fail('Ruolo non valido.');
         const username = cleanUsername(body.username);
         if (username === false) return fail(USERNAME_RULE);
-        if (username && (await usernameTaken(username))) return fail('Questo nome utente è già usato.');
+        if (username) { const o = await usernameOwner(username); if (o) return fail(usernameTakenMsg(o)); }
+        { const o = await emailOwner(email); if (o) return fail(emailTakenMsg(o), 409); }
         const password = tempPassword();
         const created = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } });
         if (created.error || !created.data.user) {
@@ -119,7 +169,7 @@ Deno.serve(async (req) => {
         if (body.username !== undefined) {
           const username = cleanUsername(body.username);
           if (username === false) return fail(USERNAME_RULE);
-          if (username && (await usernameTaken(username, userId))) return fail('Questo nome utente è già usato.');
+          if (username) { const o = await usernameOwner(username, userId); if (o) return fail(usernameTakenMsg(o)); }
           patch.username = username;
         }
         if (body.role !== undefined) {
@@ -130,10 +180,12 @@ Deno.serve(async (req) => {
         }
         if (body.email !== undefined) {
           const email = String(body.email ?? '').trim().toLowerCase();
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("L'email non è valida.");
+          if (!EMAIL_RE.test(email)) return fail("L'email non è valida.");
           const cur = await db.from('staff').select('email').eq('user_id', userId).maybeSingle();
           if (!cur.data) return fail('Utente non trovato.', 404);
           if (cur.data.email !== email) {
+            const o = await emailOwner(email, userId);
+            if (o) return fail(emailTakenMsg(o), 409);
             // Cambio diretto, già confermato: è l'Amministratore a garantire l'indirizzo.
             const upd = await db.auth.admin.updateUserById(userId, { email, email_confirm: true });
             if (upd.error) {

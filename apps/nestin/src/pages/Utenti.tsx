@@ -27,6 +27,64 @@ export function Utenti() {
   );
 }
 
+type Check = { state: 'idle' | 'checking' | 'ok' | 'taken' | 'error'; msg?: string };
+const IDLE: Check = { state: 'idle' };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+
+/**
+ * Controllo in tempo reale (dopo una breve pausa di scrittura) se email e nome utente sono già usati.
+ * Lo fa il server (funzione admin-users, solo Amministratori), che guarda personale e account delle famiglie.
+ * skipEmail/skipUsername: valore invariato in modifica, niente da controllare.
+ */
+function useLiveCheck(email: string, username: string, opts: { userId?: string; skipEmail?: boolean; skipUsername?: boolean } = {}) {
+  const [emailCheck, setEmailCheck] = useState<Check>(IDLE);
+  const [userCheck, setUserCheck] = useState<Check>(IDLE);
+  const e = email.trim().toLowerCase();
+  const u = username.trim().toLowerCase();
+  const wantEmail = !opts.skipEmail && EMAIL_RE.test(e);
+  const userInvalid = !opts.skipUsername && u !== '' && !USERNAME_RE.test(u);
+  const wantUser = !opts.skipUsername && USERNAME_RE.test(u);
+
+  useEffect(() => {
+    if (!wantEmail) { setEmailCheck(IDLE); return; }
+    setEmailCheck({ state: 'checking' });
+    let live = true;
+    const t = setTimeout(async () => {
+      const r = await staffAdmin({ action: 'check', email: e, userId: opts.userId });
+      if (!live) return;
+      setEmailCheck(r.error ? { state: 'error', msg: r.error } : r.email ? { state: 'taken', msg: r.email } : { state: 'ok' });
+    }, 450);
+    return () => { live = false; clearTimeout(t); };
+  }, [e, wantEmail, opts.userId]);
+
+  useEffect(() => {
+    if (userInvalid) { setUserCheck({ state: 'taken', msg: 'Da 3 a 32 caratteri: lettere minuscole, cifre, punto, trattino o trattino basso.' }); return; }
+    if (!wantUser) { setUserCheck(IDLE); return; }
+    setUserCheck({ state: 'checking' });
+    let live = true;
+    const t = setTimeout(async () => {
+      const r = await staffAdmin({ action: 'check', username: u, userId: opts.userId });
+      if (!live) return;
+      setUserCheck(r.error ? { state: 'error', msg: r.error } : r.username ? { state: 'taken', msg: r.username } : { state: 'ok' });
+    }, 450);
+    return () => { live = false; clearTimeout(t); };
+  }, [u, wantUser, userInvalid, opts.userId]);
+
+  /** Blocca l'invio finché un controllo è in corso o ha trovato un doppione. */
+  const blocked = emailCheck.state === 'checking' || emailCheck.state === 'taken' || userCheck.state === 'checking' || userCheck.state === 'taken';
+  return { emailCheck, userCheck, blocked };
+}
+
+/** Riga sotto il campo: in verifica, libero, già usato. */
+function CheckHint({ c, okText }: { c: Check; okText: string }) {
+  if (c.state === 'idle') return null;
+  if (c.state === 'checking') return <span className="small muted" style={{ display: 'block', marginTop: 4 }}>Controllo…</span>;
+  if (c.state === 'ok') return <span className="small" style={{ display: 'block', marginTop: 4, color: 'var(--ok-fg)' }}>✓ {okText}</span>;
+  if (c.state === 'error') return <span className="small muted" style={{ display: 'block', marginTop: 4 }}>Non riesco a controllare ora: lo verificherà il server al salvataggio.</span>;
+  return <span className="small" role="alert" style={{ display: 'block', marginTop: 4, color: 'var(--bad-fg)', fontWeight: 600 }}>{c.msg}</span>;
+}
+
 function UserAdmin({ myId }: { myId: string }) {
   const [users, setUsers] = useState<StaffUser[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -48,8 +106,10 @@ function UserAdmin({ myId }: { myId: string }) {
   };
   useEffect(() => { void run('list', { action: 'list' }); }, []);
 
+  const live = useLiveCheck(form.email, form.username);
   const create = async (e: FormEvent) => {
     e.preventDefault();
+    if (live.blocked) return;
     const ok = await run('create', { action: 'create', ...form }, `${form.name} (${form.email})`);
     if (ok) setForm({ name: '', username: '', email: '', role: 'teacher' });
   };
@@ -136,16 +196,20 @@ function UserAdmin({ myId }: { myId: string }) {
 
       <form className="card" onSubmit={create}>
         <h2>Nuovo utente</h2>
-        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+        <div className="row wrap" style={{ alignItems: 'flex-start' }}>
           <label style={{ flex: '1 1 200px' }}>Nome e cognome
             <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           </label>
           <label style={{ flex: '1 1 160px' }}>Nome utente (facoltativo)
             <input className="input" value={form.username} autoCapitalize="none" spellCheck={false} placeholder="es. mrossi"
+              aria-invalid={live.userCheck.state === 'taken'}
               onChange={(e) => setForm({ ...form, username: e.target.value.toLowerCase() })} />
+            <CheckHint c={live.userCheck} okText="Nome utente libero" />
           </label>
           <label style={{ flex: '1 1 240px' }}>Email
-            <input className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+            <input className="input" type="email" value={form.email} aria-invalid={live.emailCheck.state === 'taken'}
+              onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+            <CheckHint c={live.emailCheck} okText="Email libera" />
           </label>
           <label style={{ flex: '0 1 180px' }}>Ruolo
             <select className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as StaffRole })}>
@@ -153,7 +217,10 @@ function UserAdmin({ myId }: { myId: string }) {
               <option value="admin">{STAFF_ROLE_LABEL.admin}</option>
             </select>
           </label>
-          <button className="btn primary" disabled={!!busy}>{busy === 'create' ? 'Creo…' : 'Crea utente'}</button>
+          <div style={{ flex: '0 0 auto' }}>
+            <span aria-hidden="true" style={{ display: 'block', visibility: 'hidden' }}>&nbsp;</span>
+            <button className="btn primary" disabled={!!busy || live.blocked}>{busy === 'create' ? 'Creo…' : 'Crea utente'}</button>
+          </div>
         </div>
         <div className="muted small">Viene generata una password provvisoria da comunicare alla persona, che la cambia obbligatoriamente al primo accesso. Si accede con l’email o con il nome utente.</div>
       </form>
@@ -174,8 +241,14 @@ function EditUser({ user, me, busy, onSave, onCancel }: {
 }) {
   const [f, setF] = useState({ name: user.name, username: user.username ?? '', email: user.email ?? '', role: user.role });
   const roleLocked = me || !!user.is_superuser || !user.active;
+  const live = useLiveCheck(f.email, f.username, {
+    userId: user.user_id,
+    skipEmail: f.email.trim().toLowerCase() === (user.email ?? '').toLowerCase(),
+    skipUsername: f.username.trim().toLowerCase() === (user.username ?? '')
+  });
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (live.blocked) return;
     const patch: UserPatch = {};
     if (f.name.trim() !== user.name) patch.name = f.name.trim();
     if (f.username.trim().toLowerCase() !== (user.username ?? '')) patch.username = f.username.trim().toLowerCase();
@@ -190,10 +263,14 @@ function EditUser({ user, me, busy, onSave, onCancel }: {
       </label>
       <label>Nome utente (facoltativo)
         <input className="input" value={f.username} autoCapitalize="none" spellCheck={false} placeholder="es. mrossi"
+          aria-invalid={live.userCheck.state === 'taken'}
           onChange={(e) => setF({ ...f, username: e.target.value.toLowerCase() })} />
+        <CheckHint c={live.userCheck} okText="Nome utente libero" />
       </label>
       <label>Email
-        <input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
+        <input className="input" type="email" value={f.email} aria-invalid={live.emailCheck.state === 'taken'}
+          onChange={(e) => setF({ ...f, email: e.target.value })} required />
+        <CheckHint c={live.emailCheck} okText="Email libera" />
       </label>
       <label>Ruolo
         <select className="input" value={f.role} disabled={roleLocked} onChange={(e) => setF({ ...f, role: e.target.value as StaffRole })}>
@@ -211,7 +288,7 @@ function EditUser({ user, me, busy, onSave, onCancel }: {
       <div className="muted small">La nuova email vale subito per l’accesso: la password resta la stessa.</div>
       <div className="row wrap" style={{ gap: 8, justifyContent: 'flex-end' }}>
         <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Annulla</button>
-        <button className="btn primary" disabled={busy}>{busy ? 'Salvo…' : 'Salva'}</button>
+        <button className="btn primary" disabled={busy || live.blocked}>{busy ? 'Salvo…' : 'Salva'}</button>
       </div>
     </form>
   );
