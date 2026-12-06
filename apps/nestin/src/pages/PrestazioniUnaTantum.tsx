@@ -14,10 +14,10 @@ const nextYearDate = (d?: string): string | undefined => (d ? `${Number(d.slice(
 
 const EMPTY: ExtraDraft = { kind: 'gruppo', name: '', descr: '', amount: 0, monthKey: '2027-01', separate: false, kidIds: [] };
 
-/** Il mese ha già le fatture emesse (la prestazione non entra più nel lotto di quel mese). */
+/** Nel mese ci sono già avvisi di pagamento o fatture. */
 function useIssued() {
-  const { invoices } = useStore();
-  return (monthKey: string) => !!invoices[monthKey]?.length;
+  const { invoices, payNotices } = useStore();
+  return (monthKey: string) => !!invoices[monthKey]?.length || Object.values(payNotices).some((n) => n.monthKey === monthKey);
 }
 
 /**
@@ -55,7 +55,7 @@ export function PrestazioniUnaTantum() {
           <h2>Prestazioni una tantum</h2>
           <div className="muted small">
             Esami, gite, iscrizioni, centro estivo: si pagano una volta sola. Scegli il mese di competenza e i bambini:
-            la prestazione entra nella loro fattura di quel mese (o in una fattura a parte), con esenzione e bollo come le rette.
+            la prestazione entra nel loro avviso di pagamento di quel mese e poi nella fattura, con esenzione e bollo come le rette.
           </div>
         </div>
         {!draft && <button className="btn primary" onClick={() => open({ ...EMPTY })}>Nuova prestazione</button>}
@@ -66,7 +66,7 @@ export function PrestazioniUnaTantum() {
       {byMonth.length === 0 && !draft && <div className="muted">Nessuna prestazione una tantum. Esempio: “Esame Cambridge Starter” a gennaio per i bambini che lo sostengono.</div>}
       {byMonth.map(([monthKey, list]) => (
         <div key={monthKey} className="stack" style={{ gap: 8 }}>
-          <div className="label">{cap(monthOf(monthKey).label)}{issued(monthKey) ? ' · fatture del mese già emesse' : ''}</div>
+          <div className="label">{cap(monthOf(monthKey).label)}{issued(monthKey) ? ' · avvisi del mese già inviati' : ''}</div>
           {list.map((x) => (
             <div key={x.id} className="extra-row">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -74,7 +74,7 @@ export function PrestazioniUnaTantum() {
                 <span className="muted small">
                   {x.kind === 'singola' ? `Voce manuale · ${x.kidIds.map(nameOf).join(', ') || 'nessun bambino'}` : `${x.kidIds.length} ${x.kidIds.length === 1 ? 'bambino' : 'bambini'}`}
                   {' · '}{eur2(x.amount)} ciascuno{x.kind === 'gruppo' && x.kidIds.length > 1 ? ` · ${eur2(x.amount * x.kidIds.length)} in tutto` : ''}
-                  {x.separate ? ' · fattura a parte' : ' · nella fattura del mese'}
+
                 </span>
                 {x.descr && x.descr !== x.name && <span className="small">In fattura: “{x.descr}”</span>}
               </div>
@@ -100,8 +100,9 @@ export function PrestazioniUnaTantum() {
 
 /** Modulo di una prestazione: dati in fattura e scelta dei bambini (per sezione, per corso o uno per uno). */
 function ExtraForm({ initial, onClose }: { initial: ExtraDraft; onClose: () => void }) {
-  const { kids, courses, enrollments, extras, saveExtra } = useStore();
+  const { kids, courses, enrollments, extras, saveExtra, billState } = useStore();
   const issued = useIssued();
+  const nameOf = (id: number) => kids.find((k) => k.id === id)?.name ?? `Bambino ${id}`;
   const [d, setD] = useState<ExtraDraft>(initial);
   const [amount, setAmount] = useState(initial.amount ? String(initial.amount).replace('.', ',') : '');
   const [q, setQ] = useState('');
@@ -116,6 +117,7 @@ function ExtraForm({ initial, onClose }: { initial: ExtraDraft; onClose: () => v
   const others = extras.filter((x) => x.id !== d.id && x.kidIds.length > 0);
   const months = BILLING_MONTHS.some((m) => m.key === d.monthKey) ? BILLING_MONTHS : [...BILLING_MONTHS, monthOf(d.monthKey)];
   const value = num(amount);
+  const late = d.kidIds.filter((id) => billState(d.monthKey, id) !== 'todo');
   const autoDescr = d.name.trim() ? `${d.name.trim()}${d.date ? ` del ${itDate(d.date)}` : ''}` : '';
 
   const save = async () => {
@@ -144,16 +146,17 @@ function ExtraForm({ initial, onClose }: { initial: ExtraDraft; onClose: () => v
           <input className="input" type="date" value={d.date ?? ''} onChange={(e) => set({ date: e.target.value || undefined, ...(e.target.value ? { monthKey: e.target.value.slice(0, 7) } : {}) })} /></label>
         <label><span className="label">Mese in cui fatturarla</span>
           <select className="input" value={d.monthKey} onChange={(e) => set({ monthKey: e.target.value })}>
-            {months.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{issued(m.key) ? ' · già fatturato' : ''}</option>)}
+            {months.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{issued(m.key) ? ' · avvisi già inviati' : ''}</option>)}
           </select></label>
         <label style={{ gridColumn: '1 / -1' }}><span className="label">Descrizione in fattura</span>
           <input className="input" value={d.descr} placeholder={autoDescr || 'Esame Cambridge Starter del 16/01/2027'} onChange={(e) => set({ descr: e.target.value })} /></label>
-        <label className="flagchk" style={{ gridColumn: '1 / -1' }}>
-          <input type="checkbox" checked={d.separate} onChange={(e) => set({ separate: e.target.checked })} />
-          Fattura a parte (altrimenti va nella fattura del mese, insieme a retta e corsi)
-        </label>
       </div>
-      {issued(d.monthKey) && <div className="xml-warn small">Le fatture di {monthOf(d.monthKey).label} sono già emesse: questa prestazione non ci entra. Annulla e rigenera il lotto, oppure scegli un mese successivo.</div>}
+      {late.length > 0 && (
+        <div className="xml-warn small">
+          {late.length === 1 ? `${nameOf(late[0])} ha già` : `${late.length} bambini scelti hanno già`} l'avviso o la fattura di {monthOf(d.monthKey).label}: la prestazione entra solo negli avvisi ancora da inviare.
+          Se non hanno pagato, togli l'avviso in Fatturazione e rimandalo; altrimenti scegli un mese successivo.
+        </div>
+      )}
 
       <div className="row between wrap" style={{ gap: 8 }}>
         <div className="label">Bambini {d.kidIds.length > 0 && <span className="muted">· {d.kidIds.length} scelti · {eur2(value * d.kidIds.length)} in tutto</span>}</div>
@@ -210,17 +213,16 @@ function ExtraForm({ initial, onClose }: { initial: ExtraDraft; onClose: () => v
 
 /** Voci manuali di un bambino (centro estivo, iscrizione, acconto…), nella sua scheda. */
 export function VociManuali({ kidId }: { kidId: number }) {
-  const { extras, saveExtra, removeExtra, invoices } = useStore();
+  const { extras, saveExtra, removeExtra, billState } = useStore();
   const mine = extras.filter((x) => x.kidIds.includes(kidId)).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [monthKey, setMonthKey] = useState('2027-06');
-  const [separate, setSeparate] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const add = async () => {
     const v = num(amount);
     if (!name.trim() || !v) { setErr('Scrivi descrizione e importo.'); return; }
-    const id = await saveExtra({ kind: 'singola', name: name.trim(), descr: name.trim(), amount: v, monthKey, separate, kidIds: [kidId] });
+    const id = await saveExtra({ kind: 'singola', name: name.trim(), descr: name.trim(), amount: v, monthKey, separate: false, kidIds: [kidId] });
     if (id === null) { setErr('Non sono riuscito a salvare: riprova.'); return; }
     setName(''); setAmount(''); setErr(null);
   };
@@ -230,10 +232,10 @@ export function VociManuali({ kidId }: { kidId: number }) {
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="label">Voci una tantum in fattura</div>
-      {mine.length === 0 && <div className="muted small">Nessuna. Aggiungi qui centro estivo, iscrizione o acconto: entrano nella fattura del mese scelto.</div>}
+      {mine.length === 0 && <div className="muted small">Nessuna. Aggiungi qui centro estivo, iscrizione o acconto: entrano nell'avviso e nella fattura del mese scelto.</div>}
       {mine.map((x) => (
         <div key={x.id} className="row between wrap small" style={{ gap: 8 }}>
-          <span><b>{x.descr || x.name}</b> · {eur2(x.amount)} · {monthOf(x.monthKey).label}{x.separate ? ' · fattura a parte' : ''}{x.kind === 'gruppo' ? ' · prestazione di gruppo' : ''}{invoices[x.monthKey]?.length ? ' · mese già fatturato' : ''}</span>
+          <span><b>{x.descr || x.name}</b> · {eur2(x.amount)} · {monthOf(x.monthKey).label}{x.kind === 'gruppo' ? ' · prestazione di gruppo' : ''}{billState(x.monthKey, kidId) !== 'todo' ? ' · avviso del mese già inviato' : ''}</span>
           <button className="btn ghost sm" style={{ color: 'var(--bad-fg)' }} onClick={() => void remove(x)}>{x.kind === 'gruppo' && x.kidIds.length > 1 ? 'Togli' : 'Elimina'}</button>
         </div>
       ))}
@@ -241,9 +243,8 @@ export function VociManuali({ kidId }: { kidId: number }) {
         <input className="input" style={{ flex: '2 1 200px' }} placeholder="Es. Centro estivo luglio, Iscrizione, Acconto" value={name} onChange={(e) => setName(e.target.value)} aria-label="Descrizione in fattura" />
         <input className="input" style={{ flex: '1 1 90px' }} inputMode="decimal" placeholder="Importo €" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Importo" />
         <select className="input" style={{ flex: '1 1 150px' }} value={monthKey} onChange={(e) => setMonthKey(e.target.value)} aria-label="Mese della fattura">
-          {BILLING_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key]?.length ? ' · già fatturato' : ''}</option>)}
+          {BILLING_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{billState(m.key, kidId) !== 'todo' ? ' · avviso già inviato' : ''}</option>)}
         </select>
-        <label className="flagchk small"><input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} /> Fattura a parte</label>
         <button className="btn outline" onClick={() => void add()}>Aggiungi</button>
       </div>
       {err && <div className="small" style={{ color: 'var(--bad-fg)' }}>{err}</div>}
@@ -255,15 +256,16 @@ const rangeLabel = (r: MonthRange) => (r.from === r.to ? cap(monthOf(r.from).lab
 
 /** Famiglie che pagano più mesi con una sola fattura (es. due tranche: settembre–gennaio e febbraio–giugno). */
 export function PagamentiInTranche() {
-  const { kids, plans, setPlan, invoices } = useStore();
+  const { kids, plans, setPlan, invoices, billState } = useStore();
   const [kidId, setKidId] = useState<number | ''>('');
   const [from, setFrom] = useState('2026-09');
   const [to, setTo] = useState('2027-01');
   const [err, setErr] = useState<string | null>(null);
   const withPlan = kids.filter((k) => plans[k.id]?.length);
-  const issuedIn = (r: MonthRange) => monthsBetween(r.from, r.to).some((m) => invoices[m]?.length);
+  /** Nella tranche c'è un mese con avviso o fattura già fatti per il bambino */
+  const issuedIn = (r: MonthRange, id: number | '' = kidId) => id !== '' && monthsBetween(r.from, r.to).some((m) => billState(m, id) !== 'todo');
   /** Due tranche dell'anno scolastico (fino a gennaio e febbraio–giugno), dai mesi non ancora fatturati. */
-  const start = SCHOOL_MONTHS.find((m) => !invoices[m.key]?.length)?.key ?? '2027-02';
+  const start = SCHOOL_MONTHS.find((m) => !invoices[m.key]?.length && (kidId === '' || billState(m.key, kidId) === 'todo'))?.key ?? '2027-02';
   const two: MonthRange[] = [
     ...(start <= '2027-01' ? [{ from: start, to: '2027-01' }] : []),
     ...(start <= '2027-06' ? [{ from: start > '2027-02' ? start : '2027-02', to: '2027-06' }] : [])
@@ -274,7 +276,7 @@ export function PagamentiInTranche() {
     for (const r of ranges) {
       if (r.from > r.to) { setErr('Il primo mese deve venire prima dell\'ultimo.'); return; }
       if (cur.some((c) => !(r.to < c.from || r.from > c.to))) { setErr('Questi mesi sono già in un\'altra tranche del bambino.'); return; }
-      if (issuedIn(r)) { setErr(`In ${rangeLabel(r)} c'è un mese già fatturato: scegli mesi non ancora fatturati.`); return; }
+      if (issuedIn(r)) { setErr(`In ${rangeLabel(r)} c'è un mese con avviso o fattura già fatti per questo bambino: scegli mesi ancora da avvisare.`); return; }
     }
     setErr(null);
     void setPlan(kidId, [...cur, ...ranges].sort((a, b) => a.from.localeCompare(b.from)));
@@ -284,8 +286,8 @@ export function PagamentiInTranche() {
       <div>
         <h2>Pagamenti in più mesi</h2>
         <div className="muted small">
-          Per chi paga in tranche: una sola fattura, emessa nel primo mese, con retta e corsi di tutti i mesi della tranche.
-          Negli altri mesi della tranche il bambino non riceve la fattura mensile (solo eventuali prestazioni una tantum).
+          Per chi paga in tranche: un solo avviso nel primo mese, con retta e corsi di tutti i mesi della tranche, e poi una sola fattura.
+          Negli altri mesi della tranche non c'è niente da pagare (salvo prestazioni una tantum).
         </div>
       </div>
       {withPlan.map((k) => (
@@ -293,7 +295,7 @@ export function PagamentiInTranche() {
           <span><b>{k.name}</b> · {plans[k.id].map(rangeLabel).join(' · ')}</span>
           <span className="row" style={{ gap: 6 }}>
             {plans[k.id].map((r) => (
-              <button key={r.from} className="btn ghost sm" disabled={issuedIn(r)} title={issuedIn(r) ? 'Già fatturata' : undefined} onClick={() => void setPlan(k.id, plans[k.id].filter((x) => x.from !== r.from))}>
+              <button key={r.from} className="btn ghost sm" disabled={issuedIn(r, k.id)} title={issuedIn(r, k.id) ? 'Avviso o fattura già fatti' : undefined} onClick={() => void setPlan(k.id, plans[k.id].filter((x) => x.from !== r.from))}>
                 Togli {monthOf(r.from).label.split(' ')[0]}{r.to !== r.from ? `–${monthOf(r.to).label.split(' ')[0]}` : ''}
               </button>
             ))}

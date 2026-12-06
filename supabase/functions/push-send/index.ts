@@ -4,6 +4,8 @@
 // - action "notice": nuova comunicazione dalla scuola (trigger su notices), alle famiglie a cui è rivolta.
 // - action "staff": un genitore ha prenotato, spostato o annullato un colloquio (book_meeting / cancel_meeting):
 //   manda al personale le righe di staff_notifications appena create (ids), con link al gestionale NestIN.
+// - action "family": messaggio già composto dal database (assign_meeting / release_meeting: la scuola ha fissato,
+//   spostato o annullato un colloquio) per la famiglia del bambino kidId.
 // - action "public-key": restituisce la chiave pubblica VAPID all'app (è pubblica per natura).
 // Chiavi VAPID e segreto di chiamata stanno nella tabella push_settings (solo chiave di servizio).
 // Le chiavi VAPID le genera questa funzione al primo uso: la privata non esce mai dal server.
@@ -107,6 +109,13 @@ Deno.serve(async (req) => {
           : null;
       if (!payload) return json({ ok: true, sent: 0 });
       return json({ ok: true, sent: await sendToKid(slot.booking_kid_id!, { ...payload, tag: `status-${slot.id}` }) });
+    }
+    if (body.action === 'family') {
+      const kidId = Number(body.kidId);
+      if (!Number.isFinite(kidId) || !body.title || !body.body) return json({ ok: true, sent: 0 });
+      return json({ ok: true, sent: await sendToKid(kidId, {
+        title: String(body.title).slice(0, 80), body: String(body.body).slice(0, 300), tag: String(body.tag ?? `family-${kidId}`)
+      }) });
     }
     if (body.action === 'notice') {
       const n = await db.from('notices').select('id, title, body, target').eq('id', Number(body.noticeId)).maybeSingle();

@@ -5,13 +5,13 @@ import {
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { SECTION_IDS, buildInvoices, monthOf, supabase, useCloud, useIssuedInvoices, type Invoice } from '@nestin/shared';
+import { SECTION_IDS, billState as billStateOf, buildNotice, invoiceFromNotice, noticeKey, realToday, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type BillState, type Invoice, type PaymentNotice } from '@nestin/shared';
 import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 import { usePerms, type SectionKey } from './permissions';
 import { opsWrite, useOpsCloud, type NoticeAsk, type OpsData } from './opsSync';
 import { useBillingExtras, type ExtraDraft } from './extrasSync';
-import type { BillingExtra, MonthRange } from '@nestin/shared';
+import { billLines as billLinesOf, type BillingExtra, type MonthRange } from '@nestin/shared';
 
 export type Role = 'segreteria' | 'maestra';
 
@@ -26,10 +26,8 @@ interface Store {
   kids: Kid[];
   togglePresent: (id: number) => void;
   allPresent: (sec: Kid['sec']) => void;
+  /** Vecchio stato rette (fee_status): non più usato dalle pagine, resta per compatibilità. */
   pay: Record<number, PayStatus>;
-  markPaid: (id: number) => void;
-  reminded: Record<number, boolean>;
-  remindAll: () => void;
   attGen: boolean;
   genAtt: () => void;
   absMon: Record<number, boolean>;
@@ -59,19 +57,32 @@ interface Store {
   setSchool: (s: SchoolBilling) => void;
   /** Fatture emesse per mese (AAAA-MM → fatture) */
   invoices: Record<string, Invoice[]>;
-  generateInvoices: (monthKey: string) => void;
-  /** Annulla l'ultimo lotto emesso dell'anno (per correggere e rigenerare) */
-  cancelInvoices: (monthKey: string) => void;
-  canCancel: (monthKey: string) => boolean;
-  /** Prestazioni una tantum (gruppo) e voci manuali (un bambino), fatturate nel mese di competenza */
+  /** Avvisi di pagamento (chiave AAAA-MM:idBambino) */
+  payNotices: Record<string, PaymentNotice>;
+  /** Da avvisare / avviso inviato / pagato / fattura emessa */
+  billState: (monthKey: string, kidId: number) => BillState;
+  /** Crea e pubblica gli avvisi del mese (la famiglia li vede in NestApp se Rette è visibile). Errore in italiano o null. */
+  createNotices: (monthKey: string, kidIds: number[]) => Promise<string | null>;
+  /** Segna pagati con la data dell'incasso, oppure (null) torna ad avviso inviato */
+  setNoticesPaid: (monthKey: string, kidIds: number[], paidOn: string | null) => Promise<string | null>;
+  removeNotices: (monthKey: string, kidIds: number[]) => Promise<string | null>;
+  remindNotices: (monthKey: string, kidIds: number[]) => Promise<string | null>;
+  /** Emette le fatture solo per gli avvisi pagati, numerandole di seguito, con data `date` (AAAA-MM-GG). */
+  issueInvoices: (monthKey: string, kidIds: number[], date: string) => Promise<string | null>;
+  /** Ultima data fattura usata nell'anno ('' se nessuna): le nuove non possono avere data precedente */
+  lastInvoiceDate: (year: number) => string;
+  /** Fatture del mese emesse oggi che sono le ultime numerate: si possono annullare */
+  cancelableInvoices: (monthKey: string) => Invoice[];
+  cancelInvoices: (monthKey: string) => Promise<string | null>;
+  /** Righe dell'avviso/fattura del mese per un bambino (retta e corsi, tranche, prestazioni una tantum) */
+  billLines: (monthKey: string, kidId: number) => ReturnType<typeof billLinesOf>;
+  /** Prestazioni una tantum (gruppo) e voci manuali (un bambino), negli avvisi e nelle fatture del mese di competenza */
   extras: BillingExtra[];
   saveExtra: (d: ExtraDraft) => Promise<number | null>;
   removeExtra: (id: number) => Promise<void>;
-  /** Pagamenti in tranche: mesi pagati insieme in una sola fattura, per bambino */
+  /** Pagamenti in tranche: mesi pagati insieme con un solo avviso e una sola fattura, per bambino */
   plans: Record<number, MonthRange[]>;
   setPlan: (kidId: number, ranges: MonthRange[]) => Promise<void>;
-  /** Fatture che verrebbero emesse per il mese (anteprima, stessi numeri della generazione) */
-  previewInvoices: (monthKey: string) => Invoice[];
   /** Crea famiglia, bambino e prestazioni da una fattura XML del gestionale (salvati su Supabase) */
   importInvoice: (data: ImportedInvoice) => Promise<{ kid: Kid; courses: Course[]; existing: boolean }>;
   importedKidIds: number[];
@@ -100,7 +111,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const can = (key: SectionKey) => canRole(role, key);
   const [kids, setKids] = useState<Kid[]>(INITIAL_KIDS);
   const [pay, setPay] = useState(INITIAL_PAY);
-  const [reminded, setReminded] = useState<Record<number, boolean>>({});
+  const [, setReminded] = useState<Record<number, boolean>>({});
   const [attGen, setAttGen] = useState(false);
   const [absMon, setAbsMon] = useState(INITIAL_ABSENCES_MON);
   const [costoPasto, setCostoPasto] = useState(MEAL_COST_DEFAULT);
@@ -117,7 +128,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const { school, setSchool } = useSchoolBilling(billing);
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
   const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices(billing);
+  /** Avvisi di pagamento: li legge chi ha Fatturazione, Rette o Bambini (stesse regole RLS). */
   const { extras, plans, saveExtra, removeExtra, setPlan, error: extrasError } = useBillingExtras(billing);
+  const pn = usePaymentNotices(cloud.role === 'staff' && (can('fatturazione') || can('rette') || can('bambini')));
   const [catError, setCatError] = useState<string | null>(null);
   const [opsError, setOpsError] = useState<string | null>(null);
   /** Presenze di oggi da Supabase (null = demo in memoria: valgono quelle dentro `kids`). */
@@ -163,13 +176,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Ultimo numero di fattura usato nell'anno (la numerazione riparte a gennaio). */
   const lastSeq = (year: number): number =>
     Math.max(0, ...Object.values(invoices).flat().filter((i) => i.date.startsWith(String(year))).map((i) => i.seq));
-  const previewInvoices = (monthKey: string): Invoice[] =>
-    buildInvoices(monthKey, kids, enrollments, courses, payers, school, Math.max(lastSeq(monthOf(monthKey).year) + 1, school.firstNumber || 1), { extras, plans });
-  const canCancel = (monthKey: string): boolean => {
-    const batch = invoices[monthKey];
-    if (!batch?.length) return false;
-    return batch[batch.length - 1].seq === lastSeq(monthOf(monthKey).year);
+  const lastInvoiceDate = (year: number): string =>
+    Object.values(invoices).flat().filter((i) => i.date.startsWith(String(year))).map((i) => i.date).sort().pop() ?? '';
+  /** Si annullano solo le fatture emesse oggi e solo se dopo di loro non ne è stata numerata nessun'altra. */
+  const cancelableInvoices = (monthKey: string): Invoice[] => {
+    const today = realToday();
+    const mine = (invoices[monthKey] ?? []).filter((i) => i.date === today && i.paidOn);
+    if (!mine.length) return [];
+    const year = today.slice(0, 4);
+    const from = Math.min(...mine.map((i) => i.seq));
+    const after = Object.values(invoices).flat().filter((i) => i.date.startsWith(year) && i.seq >= from);
+    return after.every((i) => i.monthKey === monthKey && i.date === today && i.paidOn) ? mine : [];
   };
+  const stateOf = (monthKey: string, kidId: number) => billStateOf(monthKey, kidId, pn.notices, invoices);
 
   const value = useMemo<Store>(
     () => ({
@@ -195,16 +214,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setKids((ks) => ks.map((k) => (k.sec === sec && !k.present ? { ...k, present: true, ingresso: '08:45' } : k)));
       },
       pay,
-      markPaid: (id) => {
-        setPay((p) => ({ ...p, [id]: 'paid' }));
-        save(opsWrite.fees([{ kid_id: id, status: 'paid', reminded: !!reminded[id] }]), 'il pagamento');
-      },
-      reminded,
-      remindAll: () => {
-        const todo = kids.filter((k) => pay[k.id] !== 'paid');
-        setReminded(Object.fromEntries(todo.map((k) => [k.id, true])));
-        save(opsWrite.fees(todo.map((k) => ({ kid_id: k.id, status: pay[k.id] ?? 'wait', reminded: true }))), 'i promemoria');
-      },
       attGen, genAtt: () => { setAttGen(true); save(opsWrite.setting('attestazioni', 'rette', true), 'le attestazioni'); },
       absMon, toggleAbsMon: (id) => {
         const absent = !absMon[id];
@@ -259,22 +268,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       payers,
       school, setSchool,
       invoices,
-      generateInvoices: (monthKey) => {
-        if (invoices[monthKey]?.length) return;
-        const batch = previewInvoices(monthKey);
-        if (!batch.length) return;
-        setInvoices((inv) => (inv[monthKey]?.length ? inv : { ...inv, [monthKey]: batch }));
+      payNotices: pn.notices,
+      billState: stateOf,
+      createNotices: async (monthKey, kidIds) => {
+        const sentAt = new Date().toISOString();
+        const list = kids.filter((k) => kidIds.includes(k.id) && stateOf(monthKey, k.id) === 'todo')
+          .map((k) => buildNotice(monthKey, k, enrollments[k.id] ?? [], courses, payers[k.id], school, sentAt, { extras, ranges: plans[k.id] }))
+          .filter((n) => n.total > 0);
+        return pn.create(list);
       },
-      cancelInvoices: (monthKey) => {
-        if (!canCancel(monthKey)) return;
-        setInvoices((inv) => {
-          const next = { ...inv };
-          delete next[monthKey];
+      setNoticesPaid: (monthKey, kidIds, paidOn) =>
+        pn.setPaid(monthKey, kidIds.filter((id) => { const st = stateOf(monthKey, id); return paidOn ? st === 'sent' : st === 'paid'; }), paidOn),
+      removeNotices: (monthKey, kidIds) => pn.remove(monthKey, kidIds.filter((id) => stateOf(monthKey, id) === 'sent')),
+      remindNotices: (monthKey, kidIds) => pn.remind(monthKey, kidIds.filter((id) => stateOf(monthKey, id) === 'sent')),
+      issueInvoices: async (monthKey, kidIds, date) => {
+        const year = Number(date.slice(0, 4));
+        const last = lastInvoiceDate(year);
+        if (last && date < last) return `La data della fattura non può essere prima dell'ultima emessa (${last.split('-').reverse().join('/')}): la numerazione deve seguire le date.`;
+        const paid = kids.filter((k) => kidIds.includes(k.id) && stateOf(monthKey, k.id) === 'paid')
+          .map((k) => pn.notices[noticeKey(monthKey, k.id)]).filter(Boolean);
+        if (!paid.length) return 'Nessuna famiglia selezionata ha pagato: la fattura si emette solo dopo l\'incasso.';
+        const first = Math.max(lastSeq(year) + 1, school.firstNumber || 1);
+        const batch = paid.map((n, i) => invoiceFromNotice(n, first + i, school, date));
+        return setInvoices((inv) => {
+          const have = new Set((inv[monthKey] ?? []).map((i) => i.kidId));
+          const add = batch.filter((b) => !have.has(b.kidId));
+          return add.length ? { ...inv, [monthKey]: [...(inv[monthKey] ?? []), ...add] } : inv;
+        });
+      },
+      lastInvoiceDate,
+      cancelableInvoices,
+      cancelInvoices: async (monthKey) => {
+        const drop = new Set(cancelableInvoices(monthKey).map((i) => i.kidId));
+        if (!drop.size) return 'Si possono annullare solo le fatture emesse oggi, se sono le ultime numerate.';
+        return setInvoices((inv) => {
+          const left = (inv[monthKey] ?? []).filter((i) => !drop.has(i.kidId));
+          const next = { ...inv, [monthKey]: left };
+          if (!left.length) delete next[monthKey];
           return next;
         });
       },
-      canCancel,
-      extras, saveExtra, removeExtra, plans, setPlan, previewInvoices,
+      billLines: (monthKey, kidId) => {
+        const k = kids.find((x) => x.id === kidId);
+        return k ? billLinesOf(monthKey, k, enrollments[kidId] ?? [], courses, school, { extras, ranges: plans[kidId] })
+          : { lines: [], esente: 0, bollo: 0, total: 0, monthLabel: monthKey };
+      },
+      extras, saveExtra, removeExtra, plans, setPlan,
       importedKidIds: kids.filter((k) => k.importato).map((k) => k.id),
       importInvoice: async (data) => {
         const norm = (s: string) => s.trim().toLowerCase();
@@ -351,9 +390,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await reloadCatalog();
         return null;
       },
-      syncError: invError ?? extrasError ?? catError ?? opsError
+      syncError: invError ?? extrasError ?? pn.syncError ?? catError ?? opsError
     }),
-    [role, canRole, kids, kidsView, att, live, pay, reminded, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, extras, plans, extrasError, catError, opsError, cloudAdmin, cloud.role]
+    [role, canRole, kids, kidsView, att, live, pay, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, pn.notices, pn.syncError, catError, opsError, cloudAdmin, cloud.role, extras, plans, extrasError]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

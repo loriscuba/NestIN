@@ -1,21 +1,29 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_MONTH, invoiceTitle, useSchoolBilling, SECTIONS, cap, eur, eur2, itDate, monthOf, type Invoice, type SchoolBilling } from '@nestin/shared';
+import { useSchoolBilling, cap, invoiceTitle, eur2, invoiceDeadline, itDate, realToday, type Invoice, type PaymentNotice, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 
-/** jsPDF si carica solo quando il genitore scarica una fattura. */
+/** jsPDF si carica solo quando il genitore scarica un documento. */
 async function downloadPdf(inv: Invoice, school: SchoolBilling) {
   const p = await import('@nestin/shared/invoicePdf');
   p.download(p.invoicesPdf([inv], school), `${p.fileBase(inv)}.pdf`);
 }
+async function downloadNotice(n: PaymentNotice, school: SchoolBilling) {
+  const p = await import('@nestin/shared/invoicePdf');
+  p.download(p.noticesPdf([n], school), `${p.noticeFileBase(n)}.pdf`);
+}
 
+const mese = (label: string) => label.split(' – ').map((p) => p.split(' ')[0]).join('-');
+
+/** Rette: avviso di pagamento da pagare (non è una fattura) e fatture emesse dopo il pagamento. */
 export function Rette() {
-  const { child, paid, pay, invoices, newInvoices, markInvoicesSeen } = useStore();
+  const { payNotices, invoices, newInvoices, markInvoicesSeen } = useStore();
   const [busy, setBusy] = useState<string | null>(null);
-  /** Dati di chi fattura: da Supabase se la famiglia ha fatto l'accesso, altrimenti quelli di esempio. */
+  const [copied, setCopied] = useState<string | null>(null);
+  /** Dati di chi fattura (beneficiario e IBAN): da Supabase se la famiglia ha fatto l'accesso, altrimenti quelli di esempio. */
   const { school } = useSchoolBilling();
-  const month = monthOf(DEFAULT_MONTH);
-  const current = invoices.find((i) => i.monthKey === DEFAULT_MONTH && i.extraId === undefined);
-  const amount = current ? current.total : SECTIONS[child.sec].retta;
+  const today = realToday();
+  const toPay = payNotices.filter((n) => n.status === 'sent');
+  const paidWaiting = payNotices.filter((n) => n.status === 'paid');
 
   /** Tiene l'evidenza "Nuova" visibile qualche secondo, poi la segna come vista. */
   useEffect(() => {
@@ -25,52 +33,87 @@ export function Rette() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newInvoices.join(',')]);
 
-  const get = async (inv: Invoice) => {
-    setBusy(inv.number);
-    try { await downloadPdf(inv, school); } finally { setBusy(null); }
+  const run = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
+    try { await fn(); } finally { setBusy(null); }
   };
+  const copy = async (key: string, text: string) => {
+    try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(null), 2000); } catch { /* il testo resta selezionabile */ }
+  };
+  const field = (key: string, label: string, value: string) => (
+    <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <span className="label">{label}</span>
+        <b style={{ wordBreak: 'break-word', userSelect: 'all' }}>{value}</b>
+      </div>
+      <button className="pbtn outline small-btn" style={{ width: 'auto', padding: '0 14px', fontSize: 14, flexShrink: 0 }} onClick={() => copy(key, value)}>
+        {copied === key ? 'Copiato' : 'Copia'}
+      </button>
+    </div>
+  );
 
   return (
     <>
-      <div className={`pcard${current && newInvoices.includes(current.monthKey) ? ' inv-new' : ''}`} style={{ padding: 18, gap: 10 }}>
-        <div className="row between">
-          <h2 style={{ fontSize: 21 }}>Retta di {month.label.split(' ')[0]}</h2>
-          <span className={`badge ${paid ? 'ok' : 'warn'}`}>{paid ? 'Pagata' : 'Da pagare'}</span>
-        </div>
-        <div className="big" style={{ fontSize: 40 }}>{current ? eur2(amount) : eur(amount)}</div>
-        <div className="muted small">
-          Scadenza {current ? itDate(current.due) : `10 ${month.label.split(' ')[0]}`}
-          {current && current.lines.length > 1 ? ` · ${current.lines.map((l) => (l.kind === 'retta' ? 'retta' : l.kind === 'bollo' ? 'bollo' : l.desc.split(' – ')[0])).join(' + ')}` : ''}
-        </div>
-        {current ? (
-          <button className="pbtn outline" disabled={busy === current.number} onClick={() => get(current)}>
-            {busy === current.number ? 'Preparo…' : `Scarica la fattura n. ${current.number}`}
-          </button>
-        ) : (
-          <div className="small" style={{ background: 'var(--line-soft)', borderRadius: 12, padding: 12 }}>
-            La fattura di {month.label.split(' ')[0]} non è ancora stata emessa. Comparirà qui appena la segreteria la emette.
+      {toPay.map((n) => {
+        const late = n.due < today;
+        return (
+          <div key={n.monthKey} className="pcard" style={{ padding: 18, gap: 10 }}>
+            <div className="row between">
+              <h2 style={{ fontSize: 21 }}>Retta di {mese(n.monthLabel)}</h2>
+              <span className={`badge ${late ? 'bad' : 'warn'}`}>{late ? 'Scaduta' : 'Da pagare'}</span>
+            </div>
+            <div className="big" style={{ fontSize: 40 }}>{eur2(n.total)}</div>
+            <div className="muted small">
+              Scadenza {itDate(n.due)}
+              {n.lines.length > 1 ? ` · ${n.lines.map((l) => (l.kind === 'retta' ? 'retta' : l.kind === 'bollo' ? 'bollo' : l.label ?? l.desc.split(' – ')[0])).join(' + ')}` : ''}
+            </div>
+            <div style={{ background: 'var(--line-soft)', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <span className="small"><b>Pagamento con bonifico</b> a {school.ragioneSociale}</span>
+              {field(`iban-${n.monthKey}`, 'IBAN', school.iban)}
+              {field(`causale-${n.monthKey}`, 'Causale', n.causale)}
+            </div>
+            <button className="pbtn outline" disabled={busy === n.monthKey} onClick={() => run(n.monthKey, () => downloadNotice(n, school))}>
+              {busy === n.monthKey ? 'Preparo…' : "Scarica l'avviso di pagamento"}
+            </button>
+            <div className="muted small">L'avviso non è una fattura. La fattura arriva qui dopo che la scuola ha ricevuto il pagamento.</div>
           </div>
-        )}
-        {!paid && <button className="pbtn primary" onClick={pay}>Paga ora</button>}
-        {paid && <div className="badge ok" style={{ padding: 12, borderRadius: 12, fontSize: 14 }}>Pagamento ricevuto. Questa è una simulazione per la demo.</div>}
-      </div>
+        );
+      })}
+
+      {paidWaiting.map((n) => (
+        <div key={n.monthKey} className="pcard" style={{ padding: 18, gap: 8 }}>
+          <div className="row between">
+            <h2 style={{ fontSize: 21 }}>Retta di {mese(n.monthLabel)}</h2>
+            <span className="badge ok">Pagata</span>
+          </div>
+          <div className="big" style={{ fontSize: 32 }}>{eur2(n.total)}</div>
+          <div className="small">Pagamento ricevuto{n.paidOn ? ` il ${itDate(n.paidOn)}` : ''}. La fattura comparirà qui{n.paidOn ? ` entro venerdì ${itDate(invoiceDeadline(n.paidOn))}` : ' a breve'}.</div>
+        </div>
+      ))}
+
+      {!toPay.length && !paidWaiting.length && (
+        <div className="pcard" style={{ padding: 18, gap: 6 }}>
+          <h2 style={{ fontSize: 21 }}>Rette</h2>
+          <div className="badge ok" style={{ padding: 12, borderRadius: 12, fontSize: 14 }}>Nessun pagamento in sospeso.</div>
+          <div className="muted small">Quando la scuola invia l'avviso del mese lo trovi qui, con importo, IBAN e causale.</div>
+        </div>
+      )}
 
       <div className="pcard" style={{ padding: 18, gap: 4 }}>
         <div className="label">Le tue fatture</div>
         {invoices.length === 0 && <div className="muted small">Nessuna fattura emessa.</div>}
         {invoices.map((inv) => {
           const isNew = newInvoices.includes(inv.monthKey);
-          const isPaid = inv.monthKey < DEFAULT_MONTH || (inv.monthKey === DEFAULT_MONTH && paid);
           return (
             <div key={inv.number} className={`inv-row${isNew ? ' inv-new' : ''}`}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                 <b>{invoiceTitle(inv)}</b>
                 <span className="muted small">n. {inv.number} · {eur2(inv.total)}</span>
                 <span>
-                  {isNew ? <span className="badge warn">Nuova</span> : <span className={`badge ${isPaid ? 'ok' : 'warn'}`}>{isPaid ? 'Pagata' : 'Da pagare'}</span>}
+                  {isNew ? <span className="badge warn">Nuova</span> : inv.paidOn ? <span className="badge ok">Pagata</span> : null}
                 </span>
               </div>
-              <button className="pbtn outline" disabled={busy === inv.number} onClick={() => get(inv)} aria-label={`Scarica la fattura di ${inv.monthLabel}`}>
+              <button className="pbtn outline" disabled={busy === inv.number} onClick={() => run(inv.number, () => downloadPdf(inv, school))} aria-label={`Scarica la fattura di ${inv.monthLabel}`}>
                 {busy === inv.number ? 'Preparo…' : 'PDF'}
               </button>
             </div>

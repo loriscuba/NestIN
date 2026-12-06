@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ASSIGN_MODE_LABEL, SCHOOL, STRUCTURES, showSections, useClasses, type AssignMode } from '@nestin/shared';
+import { ASSIGN_MODE_LABEL, SCHOOL, STRUCTURES, showSections, useChangeDays, useClasses, type AssignMode } from '@nestin/shared';
 import { SezioniScuola } from './SezioniScuola';
 
 const MODES: { id: AssignMode; desc: string }[] = [
@@ -71,6 +72,39 @@ export function Impostazioni() {
           Le associazioni fatte nell’altro modo restano salvate: se torni indietro le ritrovi. Si assegnano in <Link to="/classi">{c.structure === 'solo_sezioni' ? 'Sezioni e maestre' : 'Classi'}</Link>.
           {c.source === 'admin' ? ' Salvato su Supabase.' : c.source === 'local' ? ' Demo senza server: non viene salvato.' : ''}
         </div>
+      </div>
+      <ColloquiGenitori local={c.source === 'local'} />
+    </div>
+  );
+}
+
+/** Fino a quanti giorni prima i genitori possono modificare o annullare il colloquio in NestApp. */
+function ColloquiGenitori({ local }: { local: boolean }) {
+  const [days, setDays] = useChangeDays();
+  const [text, setText] = useState(String(days));
+  useEffect(() => setText(String(days)), [days]);
+  const commit = () => {
+    const n = Number(text);
+    if (text.trim() === '' || !Number.isFinite(n)) { setText(String(days)); return; }
+    if (Math.round(n) !== days) setDays(n); else setText(String(days));
+  };
+  return (
+    <div className="card">
+      <h2>Colloqui: modifiche dei genitori</h2>
+      <div className="muted">
+        In NestApp i genitori possono spostare o annullare la propria prenotazione fino a questo numero di giorni prima del colloquio.
+        Dopo devono contattare la scuola, che può spostarla o liberarla dall’Agenda.
+      </div>
+      <label className="row" style={{ gap: 10, alignItems: 'center' }}>
+        <span className="label">Fino a</span>
+        <input className="input" type="number" min={0} max={60} inputMode="numeric" style={{ width: 90 }}
+          value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} aria-label="Giorni prima del colloquio" />
+        <span>giorni prima</span>
+      </label>
+      <div className="small muted">
+        Le nuove prenotazioni restano possibili fino a 2 giorni prima. Con 0 i genitori possono cambiare fino al giorno stesso.
+        {local ? ' Demo senza server: non viene salvato.' : ' Salvato su Supabase.'}
       </div>
     </div>
   );

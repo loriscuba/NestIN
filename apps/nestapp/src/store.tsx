@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, INITIAL_PAY, noticeVisibleTo, subscribeTables, supabase, useCloud, useIssuedInvoices, type NoticeTarget, type PayStatus, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
+import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, noticeVisibleTo, subscribeTables, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type NoticeTarget, type PaymentNotice, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
 
 interface Absence { day: string; reason: string }
 
@@ -16,8 +16,8 @@ interface Store {
   absence: Absence | null;
   sendAbsence: (a: Absence) => void;
   clearAbsence: () => void;
-  paid: boolean;
-  pay: () => void;
+  /** Avvisi di pagamento di questo bambino non ancora fatturati (da pagare o pagati), dal più recente */
+  payNotices: PaymentNotice[];
   /** Fatture emesse dalla segreteria per questo bambino, dalla più recente */
   invoices: Invoice[];
   /** Mesi (AAAA-MM) con una fattura arrivata mentre l'app era aperta e non ancora vista */
@@ -43,25 +43,23 @@ interface FamilyData {
   flags: Record<number, DiaryFlags>;
   notices: Notice[];
   replied: number[];
-  pay: Record<number, PayStatus>;
   absences: Record<number, { id: number; day: string; reason: string }>;
 }
 
 async function fetchFamily(): Promise<FamilyData> {
   const sb = supabase!;
   const today = todayRome();
-  const [k, f, de, df, no, nr, fs, ab] = await Promise.all([
+  const [k, f, de, df, no, nr, ab] = await Promise.all([
     sb.from('kids').select('id, sec, name, info, family_id').order('id'),
     sb.from('families').select('id').limit(1).maybeSingle(),
     sb.from('diary_entries').select('kid_id, time, text').eq('day', today).order('time'),
     sb.from('diary_flags').select('kid_id, cacca, nanna').eq('day', today),
     sb.from('notices').select('id, title, body, target, action, done_label, date_label, created_at').order('created_at', { ascending: false }),
     sb.from('notice_replies').select('notice_id'),
-    sb.from('fee_status').select('kid_id, status'),
     sb.from('family_absences').select('id, kid_id, day, reason').order('created_at')
   ]);
   if (k.error) throw k.error;
-  const out: FamilyData = { kids: [], familyId: f.data?.id ?? null, diary: {}, flags: {}, notices: [], replied: [], pay: {}, absences: {} };
+  const out: FamilyData = { kids: [], familyId: f.data?.id ?? null, diary: {}, flags: {}, notices: [], replied: [], absences: {} };
   out.kids = (k.data as { id: number; sec: Kid['sec']; name: string; info: Partial<Kid> }[]).map((r) => ({
     eta: '—', nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...r.info, id: r.id, sec: r.sec, name: r.name
   }));
@@ -72,7 +70,6 @@ async function fetchFamily(): Promise<FamilyData> {
     doneLabel: r.done_label ?? undefined, date: r.date_label, fresh: Date.now() - new Date(r.created_at).getTime() < 3 * 86400000
   }));
   out.replied = (nr.data ?? []).map((r) => r.notice_id);
-  for (const r of fs.data ?? []) out.pay[r.kid_id] = r.status as PayStatus;
   for (const r of ab.data ?? []) out.absences[r.kid_id] = { id: r.id, day: r.day, reason: r.reason };
   return out;
 }
@@ -89,7 +86,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let alive = true;
     const load = () => fetchFamily().then((d) => { if (alive) setFam(d); }, () => {});
     void load();
-    const off = subscribeTables('family', ['diary_entries', 'diary_flags', 'notices', 'fee_status', 'family_absences', 'kids'], () => void load());
+    const off = subscribeTables('family', ['diary_entries', 'diary_flags', 'notices', 'family_absences', 'kids'], () => void load());
     return () => { alive = false; off(); };
   }, [family, cloud.userId]);
   const allKids = fam?.kids.length ? fam.kids : INITIAL_KIDS;
@@ -99,7 +96,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const child = allKids.find((k) => k.id === childId) ?? INITIAL_KIDS.find((k) => k.id === DEMO_CHILD_ID)!;
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [absence, setAbsence] = useState<Absence | null>(null);
-  const [paid, setPaid] = useState(INITIAL_PAY[child.id] === 'paid');
+  /** Avvisi di pagamento: la famiglia vede i propri (se in NestApp la sezione Rette è visibile). */
+  const { notices: allNotices } = usePaymentNotices();
   /** Condivise con NestIN: quando la segreteria emette le fatture, compaiono qui senza ricaricare. */
   const { invoices: issued } = useIssuedInvoices();
   const invoices = useMemo(
@@ -132,16 +130,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (cur) { void supabase!.from('family_absences').delete().eq('id', cur.id); return; }
         setAbsence(null);
       },
-      paid: fam ? fam.pay[child.id] === 'paid' : paid,
-      pay: () => {
-        if (fam) { void supabase!.from('fee_status').update({ status: 'paid', updated_at: new Date().toISOString() }).eq('kid_id', child.id); return; }
-        setPaid(true);
-      },
+      payNotices: Object.values(allNotices)
+        .filter((n) => n.kidId === child.id && !issued[n.monthKey]?.some((i) => i.kidId === child.id))
+        .sort((a, b) => b.monthKey.localeCompare(a.monthKey)),
       invoices,
       newInvoices,
       markInvoicesSeen: () => setSeen(invoices.map((i) => i.monthKey))
     }),
-    [child, familyKids.join(','), fam, done, absence, paid, invoices, seen]
+    [child, familyKids.join(','), fam, done, absence, allNotices, issued, invoices, seen]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -32,6 +32,8 @@ export interface Invoice {
   /** AAAA-MM-GG */
   date: string;
   due: string;
+  /** Data dell'incasso (fatture emesse dopo il pagamento dell'avviso) */
+  paidOn?: string;
   monthKey: string;
   monthLabel: string;
   kidId: number;
@@ -45,8 +47,6 @@ export interface Invoice {
   total: number;
   /** Mesi pagati con questa fattura, se più di uno (pagamento in tranche) */
   months?: string[];
-  /** Fattura a parte per una prestazione una tantum */
-  extraId?: number;
 }
 
 export interface Month { key: string; label: string; year: number; month: number }
@@ -165,7 +165,7 @@ export interface BillingOptions {
   plans?: Record<number, MonthRange[]>;
 }
 
-/** Genera le fatture del mese per tutti i bambini, numerandole da `firstSeq`. Le fatture a zero non si emettono. */
+/** Fatture del mese per tutti i bambini, numerate da `firstSeq` (demo di settembre). Le fatture a zero non si emettono. */
 export function buildInvoices(
   monthKey: string, kids: Kid[], enrollments: Record<number, number[]>, courses: Course[],
   payers: Record<number, Payer>, school: SchoolBilling, firstSeq: number, opts: BillingOptions = {}
@@ -175,27 +175,23 @@ export function buildInvoices(
   const due = `${m.key}-${pad2(school.dueDay)}`;
   const monthExtras = (opts.extras ?? []).filter((x) => x.monthKey === monthKey);
   const out: Invoice[] = [];
-  const push = (kid: Kid, r: ReturnType<typeof finish>, months: string[], extraId?: number) => {
+  for (const kid of kids) {
+    const months = monthsToBill(monthKey, opts.plans?.[kid.id]);
+    const mine = monthExtras.filter((x) => x.kidIds.includes(kid.id));
+    const r = buildLines(kid, enrollments[kid.id] ?? [], courses, school, months, mine);
+    if (!r.lines.length || r.total <= 0) continue;
     const seq = firstSeq + out.length;
     out.push({
       seq, number: invoiceNumber(seq, school), date, due, monthKey, monthLabel: periodLabel(months.length ? months : [monthKey]),
       kidId: kid.id, kidName: kid.name, sec: kid.sec, payer: payers[kid.id], lines: r.lines, esente: r.esente, bollo: r.bollo, total: r.total,
-      ...(months.length > 1 ? { months } : {}), ...(extraId !== undefined ? { extraId } : {})
+      ...(months.length > 1 ? { months } : {})
     });
-  };
-  for (const kid of kids) {
-    const months = monthsToBill(monthKey, opts.plans?.[kid.id]);
-    const mine = monthExtras.filter((x) => x.kidIds.includes(kid.id));
-    const main = buildLines(kid, enrollments[kid.id] ?? [], courses, school, months, mine.filter((x) => !x.separate));
-    if (main.lines.length && main.total > 0) push(kid, main, months);
-    for (const x of mine.filter((e) => e.separate)) {
-      const r = finish([extraLine(x)], school);
-      if (r.total > 0) push(kid, r, [monthKey], x.id);
-    }
   }
   return out;
 }
 
-/** Titolo breve di una fattura: il periodo, oppure il nome della prestazione se è una fattura a parte. */
-export const invoiceTitle = (inv: Invoice): string =>
-  inv.extraId !== undefined ? (inv.lines.find((l) => l.kind === 'extra')?.label ?? cap(inv.monthLabel)) : cap(inv.monthLabel);
+/** Titolo breve di una fattura: il periodo, oppure le prestazioni se ha solo voci una tantum. */
+export const invoiceTitle = (inv: { monthLabel: string; lines: InvoiceLine[] }): string =>
+  inv.lines.some((l) => l.kind === 'retta' || l.kind === 'corso')
+    ? cap(inv.monthLabel)
+    : inv.lines.filter((l) => l.kind === 'extra').map((l) => l.label ?? l.desc).join(', ') || cap(inv.monthLabel);

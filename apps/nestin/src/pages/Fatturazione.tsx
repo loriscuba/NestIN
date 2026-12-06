@@ -1,48 +1,90 @@
 import { useMemo, useState } from 'react';
 import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
-import { parseFatturaXml } from '../importXml';
-import { BILLING_MONTHS, BOLLO_THRESHOLD, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, cap, fillText, invoiceTitle, itDate, monthOf, type Invoice } from '@nestin/shared';
 import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
+import { parseFatturaXml } from '../importXml';
+import {
+  BILL_STATE_META, BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
+  type BillState, type Invoice, type InvoiceLine, type PaymentNotice
+} from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
 const ex = () => import('../exporters');
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const small = { padding: '0 14px', fontSize: 14 } as const;
 
+interface Row { kidId: number; name: string; sec: string; lines: InvoiceLine[]; total: number; state: BillState; notice?: PaymentNotice; inv?: Invoice }
+
+/**
+ * Fatturazione di P.E. Savona SRL: la fattura si emette solo DOPO l'incasso.
+ * Per ogni mese: avviso di pagamento → pagato (anche in blocco) → fattura (entro il venerdì della settimana del pagamento).
+ */
 export function Fatturazione() {
-  const { kids, courses, enrollments, school, setSchool, invoices, generateInvoices, cancelInvoices, canCancel, previewInvoices, extras, plans, payers } = useStore();
-  const [monthKey, setMonthKey] = useState(DEFAULT_MONTH);
+  const {
+    kids, courses, enrollments, school, setSchool, invoices, payNotices, billState, createNotices, setNoticesPaid, removeNotices,
+    issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices, billLines, extras, plans
+  } = useStore();
+  const today = realToday();
+  const [monthKey, setMonthKey] = useState(() => SCHOOL_MONTHS.filter((m) => m.key <= today.slice(0, 7)).pop()?.key ?? DEFAULT_MONTH);
   const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showSchool, setShowSchool] = useState(false);
+  const [sel, setSel] = useState<number[]>([]);
+  const [paidOn, setPaidOn] = useState(today);
+  const [invDate, setInvDate] = useState(today);
+  const [exportDate, setExportDate] = useState('tutte');
   const month = monthOf(monthKey);
-  const issued = invoices[monthKey];
-  const slug = monthKey;
+  const issued = invoices[monthKey] ?? [];
   const issues = schoolIssues(school);
   const openSchool = () => {
     setShowSchool(true);
     setTimeout(() => document.getElementById('dati-fattura')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
 
-  /** Anteprima se il mese non è ancora fatturato, altrimenti le fatture emesse. */
-  const rows = useMemo(() => {
-    const list: Invoice[] = issued ?? previewInvoices(monthKey);
-    return list.map((inv) => ({ key: `${inv.seq}`, kidId: inv.kidId, name: inv.kidName, sec: inv.sec, lines: inv.lines, total: inv.total, preview: inv, inv: issued ? inv : undefined }));
+  /** Una riga per bambino: fattura emessa, avviso (inviato/pagato) o anteprima di quello da inviare. */
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = kids.map((k) => {
+      const inv = issued.find((i) => i.kidId === k.id);
+      const notice = payNotices[noticeKey(monthKey, k.id)];
+      const state = billState(monthKey, k.id);
+      if (inv) return { kidId: k.id, name: k.name, sec: k.sec, lines: inv.lines, total: inv.total, state, notice, inv };
+      if (notice) return { kidId: k.id, name: k.name, sec: k.sec, lines: notice.lines, total: notice.total, state, notice };
+      const b = billLines(monthKey, k.id);
+      return { kidId: k.id, name: k.name, sec: k.sec, lines: b.lines, total: b.total, state };
+    });
+    // Fatture di bambini non più in elenco: restano visibili.
+    for (const inv of issued) if (!out.some((r) => r.kidId === inv.kidId)) out.push({ kidId: inv.kidId, name: inv.kidName, sec: inv.sec, lines: inv.lines, total: inv.total, state: 'invoiced', inv });
+    return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [issued, monthKey, kids, enrollments, courses, school, extras, plans, payers, invoices]);
-  const kidsBilled = new Set(rows.map((r) => r.kidId)).size;
+  }, [kids, issued, payNotices, monthKey, enrollments, courses, school, month.label, billState, extras, plans]);
 
-  const by = (kind: string) => sum(rows.flatMap((r) => r.lines.filter((l) => l.kind === kind).map((l) => l.amount)));
-  const totRette = by('retta');
-  const totCorsi = by('corso') + by('extra');
-  const totBollo = by('bollo');
-  const totale = sum(rows.map((r) => r.total));
+  const of = (st: BillState) => rows.filter((r) => r.state === st && r.total > 0);
+  const todo = of('todo'), sent = of('sent'), paid = of('paid'), done = of('invoiced');
+  const deadlines = paid.map((r) => r.notice?.paidOn).filter(Boolean).map((d) => invoiceDeadline(d!)).sort();
+  const nextDeadline = deadlines[0];
+  const lastDate = lastInvoiceDate(Number(invDate.slice(0, 4)));
+  const selRows = rows.filter((r) => sel.includes(r.kidId));
+  const selIn = (st: BillState) => selRows.filter((r) => r.state === st);
+  const allNotices = rows.filter((r) => r.notice && r.state !== 'invoiced').map((r) => r.notice!);
+  const cancelable = cancelableInvoices(monthKey);
+  const exportDates = [...new Set(issued.map((i) => i.date))].sort();
+  const exportList = exportDate === 'tutte' ? issued : issued.filter((i) => i.date === exportDate);
+  const exportSlug = exportDate === 'tutte' ? monthKey : `${monthKey}_emesse_${exportDate}`;
 
-  const run = async (label: string, fn: () => Promise<void> | void) => {
+  const run = async (label: string, fn: () => Promise<string | null | void> | string | null | void, ok?: string) => {
     setBusy(label);
-    try { await fn(); } finally { setBusy(null); }
+    setMsg(null);
+    try {
+      const err = await fn();
+      if (err) setMsg({ ok: false, text: err });
+      else if (ok) { setMsg({ ok: true, text: ok }); setSel([]); }
+    } finally { setBusy(null); }
   };
+  const toggle = (id: number) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const pick = (st: BillState | 'all' | 'none') => setSel(st === 'none' ? [] : rows.filter((r) => r.total > 0 && (st === 'all' || r.state === st)).map((r) => r.kidId));
+  const noticePdf = async (list: PaymentNotice[], name: string) => { const e = await ex(); e.download(e.noticesPdf(list, school), name); };
 
-  const cols = 'minmax(0,2.6fr) minmax(0,1fr) minmax(0,2.4fr) minmax(0,0.8fr) minmax(0,1.1fr) minmax(0,1.3fr)';
+  const cols = '36px minmax(0,2.4fr) minmax(0,2.4fr) minmax(0,1fr) minmax(0,2fr) minmax(0,1.6fr)';
 
   return (
     <section className="stack">
@@ -50,41 +92,172 @@ export function Fatturazione() {
       <div className="card" style={{ padding: '18px 24px' }}>
         <div className="row between wrap">
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
-            Mese da fatturare
-            <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => setMonthKey(e.target.value)}>
-              {BILLING_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key] ? ' · emesse' : ''}</option>)}
+            Mese
+            <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => { setMonthKey(e.target.value); setSel([]); setMsg(null); setExportDate('tutte'); }}>
+              {BILLING_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key]?.length ? ` · ${invoices[m.key].length} fatture` : ''}</option>)}
             </select>
           </label>
-          {!issued && (
-            <button className="btn primary" disabled={rows.length === 0} onClick={() => generateInvoices(monthKey)}>
-              Genera {rows.length} {rows.length === 1 ? 'fattura' : 'fatture'} di {month.label}
-            </button>
-          )}
-          {issued && (
-            <span className="badge ok" style={{ padding: '10px 16px', borderRadius: 12, fontSize: 14 }}>
-              {issued.length} fatture emesse · n. {issued[0].number} – {issued[issued.length - 1].number}
-            </span>
-          )}
+          <span className="muted small">1. Avviso di pagamento → 2. Pagato → 3. Fattura, entro il venerdì della settimana del pagamento.</span>
         </div>
-        {!issued && <div className="muted small">Anteprima: retta della sezione, corsi assegnati e prestazioni una tantum del mese. Data fattura {itDate(`${monthKey}-01`)}, scadenza il {school.dueDay} del mese. Correggi i corsi nella pagina Corsi prima di generare.</div>}
+        <div className="muted small">
+          P.E. Savona SRL emette la fattura solo dopo l'incasso. L'avviso non è una fattura: è la richiesta di pagamento con importo, causale, scadenza ({school.dueDay} del mese) e IBAN.
+          Le famiglie lo vedono anche in NestApp, sezione Rette.
+        </div>
       </div>
 
       <div className="grid4">
-        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Rette</div><div className="big" style={{ fontSize: 32 }}>{eur2(totRette)}</div><div className="muted small">{kidsBilled} bambini</div></div>
-        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Corsi e prestazioni</div><div className="big" style={{ fontSize: 32 }}>{eur2(totCorsi)}</div><div className="muted small">{new Set(rows.filter((r) => r.lines.some((l) => l.kind === 'corso' || l.kind === 'extra')).map((r) => r.kidId)).size} bambini · prestazioni {eur2(by('extra'))}</div></div>
-        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Bollo addebitato</div><div className="big" style={{ fontSize: 32 }}>{eur2(totBollo)}</div><div className="muted small">2 € sopra {eur2(BOLLO_THRESHOLD)}</div></div>
-        <div className="card sun" style={{ padding: 22, gap: 4 }}><div className="label" style={{ color: 'var(--warn-fg)' }}>Totale da fatturare</div><div className="big" style={{ fontSize: 32 }}>{eur2(totale)}</div><div className="small" style={{ color: 'var(--warn-fg)' }}>{cap(month.label)}</div></div>
+        <button className="card" style={{ padding: 22, gap: 4, textAlign: 'left' }} onClick={() => pick('todo')}>
+          <div className="label">Da avvisare</div><div className="big" style={{ fontSize: 32 }}>{todo.length}</div>
+          <div className="muted small">{eur2(sum(todo.map((r) => r.total)))}</div>
+        </button>
+        <button className="card" style={{ padding: 22, gap: 4, textAlign: 'left' }} onClick={() => pick('sent')}>
+          <div className="label">Avviso inviato</div><div className="big" style={{ fontSize: 32 }}>{sent.length}</div>
+          <div className="muted small">{eur2(sum(sent.map((r) => r.total)))} da incassare{sent.some((r) => r.notice && r.notice.due < today) ? ` · ${sent.filter((r) => r.notice && r.notice.due < today).length} scaduti` : ''}</div>
+        </button>
+        <button className="card sun" style={{ padding: 22, gap: 4, textAlign: 'left' }} onClick={() => pick('paid')}>
+          <div className="label" style={{ color: 'var(--warn-fg)' }}>Pagati, fattura da emettere</div><div className="big" style={{ fontSize: 32 }}>{paid.length}</div>
+          <div className="small" style={{ color: 'var(--warn-fg)' }}>{eur2(sum(paid.map((r) => r.total)))}{nextDeadline ? ` · entro ven ${itDate(nextDeadline)}` : ''}</div>
+        </button>
+        <button className="card" style={{ padding: 22, gap: 4, textAlign: 'left' }} onClick={() => pick('invoiced')}>
+          <div className="label">Fatture emesse</div><div className="big" style={{ fontSize: 32 }}>{done.length}</div>
+          <div className="muted small">{eur2(sum(done.map((r) => r.total)))}</div>
+        </button>
       </div>
 
-      {issued && (
+      <div className="card">
+        <h2>Avvisi di pagamento di {month.label}</h2>
+        <div className="row wrap" style={{ gap: 10 }}>
+          {todo.length > 0 && (
+            <button className="btn primary" disabled={!!busy} onClick={() => run('create', () => createNotices(monthKey, todo.map((r) => r.kidId)), `Creati ${todo.length} avvisi di ${month.label}: scaricali qui sotto per mandarli, le famiglie li vedono anche in NestApp.`)}>
+              {busy === 'create' ? 'Creo…' : `Crea ${todo.length} avvisi da inviare`}
+            </button>
+          )}
+          <button className="btn outline" disabled={!!busy || !allNotices.length} onClick={() => run('npdf', () => noticePdf(allNotices, `Avvisi_pagamento_${monthKey}.pdf`))}>
+            {busy === 'npdf' ? 'Preparo…' : `PDF unico (${allNotices.length})`}
+          </button>
+          <button className="btn outline" disabled={!!busy || !allNotices.length} onClick={() => run('nzip', async () => { const e = await ex(); e.download(await e.noticesPdfZip(allNotices, school), `Avvisi_pagamento_${monthKey}_PDF.zip`); })}>
+            {busy === 'nzip' ? 'Preparo…' : 'ZIP, un PDF per famiglia'}
+          </button>
+        </div>
+        <div className="muted small">I PDF contengono gli avvisi ancora da fatturare (inviati o pagati). Importi, bollo ed esenzione sono gli stessi della fattura che verrà emessa.</div>
+      </div>
+
+      {paid.length > 0 && (
+        <div className="card" style={{ background: 'var(--warn-bg)' }}>
+          <h2>Emetti le fatture di chi ha pagato</h2>
+          <div className="row wrap" style={{ gap: 12 }}>
+            <label className="row" style={{ gap: 8, fontWeight: 700 }}>
+              Data fattura
+              <input className="input" type="date" style={{ width: 'auto' }} value={invDate} min={lastDate || undefined} onChange={(e) => setInvDate(e.target.value || today)} />
+            </label>
+            <button className="btn primary" disabled={!!busy} onClick={() => run('issue', () => issueInvoices(monthKey, paid.map((r) => r.kidId), invDate), `Emesse ${paid.length} fatture di ${month.label}. Scarica l'XML per il Portale Azienda qui sotto.`)}>
+              {busy === 'issue' ? 'Emetto…' : `Emetti ${paid.length} fatture (${eur2(sum(paid.map((r) => r.total)))})`}
+            </button>
+          </div>
+          <div className="small" style={{ color: 'var(--warn-fg)' }}>
+            Solo per le famiglie con pagamento registrato. Numerazione dal n. {Math.max(1, school.firstNumber)}{school.numSuffix} in poi, di seguito all'ultima emessa{lastDate ? ` (ultima data ${itDate(lastDate)})` : ''}.
+            {nextDeadline && nextDeadline < today ? ' Attenzione: alcune sono oltre il venerdì della settimana del pagamento.' : ''}
+          </div>
+        </div>
+      )}
+
+      {msg && <div className="small" style={{ padding: '10px 14px', borderRadius: 12, background: msg.ok ? 'var(--ok-bg)' : 'var(--bad-bg)', color: msg.ok ? 'var(--ok-fg)' : 'var(--bad-fg)' }}>{msg.text}</div>}
+
+      <div className="card">
+        <div className="row between wrap">
+          <h2>Famiglie di {month.label}</h2>
+          <div className="row wrap small" style={{ gap: 6 }}>
+            <span className="muted">Seleziona:</span>
+            <button className="btn ghost" style={small} onClick={() => pick('sent')}>avvisati</button>
+            <button className="btn ghost" style={small} onClick={() => pick('paid')}>pagati</button>
+            <button className="btn ghost" style={small} onClick={() => pick('all')}>tutti</button>
+            <button className="btn ghost" style={small} onClick={() => pick('none')}>nessuno</button>
+          </div>
+        </div>
+        {sel.length > 0 && (
+          <div className="row wrap" style={{ gap: 10, padding: '12px 14px', borderRadius: 12, background: 'var(--cream)' }}>
+            <b>{sel.length} selezionate</b>
+            {selIn('sent').length > 0 && (
+              <>
+                <label className="row small" style={{ gap: 6 }}>Pagato il <input className="input" type="date" style={{ width: 'auto' }} value={paidOn} max={today} onChange={(e) => setPaidOn(e.target.value || today)} /></label>
+                <button className="btn primary" style={small} disabled={!!busy} onClick={() => run('paid', () => setNoticesPaid(monthKey, selIn('sent').map((r) => r.kidId), paidOn), `Segnati pagati: ${selIn('sent').length}. Ora puoi emettere le fatture.`)}>
+                  Segna pagati ({selIn('sent').length})
+                </button>
+              </>
+            )}
+            {selIn('todo').some((r) => r.total > 0) && (
+              <button className="btn outline" style={small} disabled={!!busy} onClick={() => run('create', () => createNotices(monthKey, selIn('todo').map((r) => r.kidId)), 'Avvisi creati.')}>Crea avvisi ({selIn('todo').filter((r) => r.total > 0).length})</button>
+            )}
+            {selIn('paid').length > 0 && (
+              <button className="btn primary" style={small} disabled={!!busy} onClick={() => run('issue', () => issueInvoices(monthKey, selIn('paid').map((r) => r.kidId), invDate), `Emesse ${selIn('paid').length} fatture.`)}>Emetti fatture ({selIn('paid').length})</button>
+            )}
+            {selRows.some((r) => r.notice && r.state !== 'invoiced') && (
+              <button className="btn outline" style={small} disabled={!!busy} onClick={() => run('selpdf', () => noticePdf(selRows.filter((r) => r.notice && r.state !== 'invoiced').map((r) => r.notice!), `Avvisi_pagamento_${monthKey}_selezione.pdf`))}>Avvisi PDF</button>
+            )}
+            {selIn('paid').length > 0 && (
+              <button className="btn ghost" style={small} disabled={!!busy} onClick={() => run('unpaid', () => setNoticesPaid(monthKey, selIn('paid').map((r) => r.kidId), null), 'Tornati ad avviso inviato.')}>Non pagati</button>
+            )}
+            {selIn('sent').length > 0 && (
+              <button className="btn ghost" style={{ ...small, color: 'var(--bad-fg)' }} disabled={!!busy} onClick={() => run('remove', () => removeNotices(monthKey, selIn('sent').map((r) => r.kidId)), 'Avvisi tolti: puoi ricrearli con gli importi aggiornati.')}>Togli avvisi</button>
+            )}
+          </div>
+        )}
+        <div className="table-head" style={{ gridTemplateColumns: cols }}><span /><span>Famiglia</span><span>Voci</span><span>Importo</span><span>Stato</span><span /></div>
+        {rows.map((r) => {
+          const n = r.notice;
+          const late = r.state === 'sent' && n && n.due < today;
+          const deadline = r.state === 'paid' && n?.paidOn ? invoiceDeadline(n.paidOn) : null;
+          return (
+            <div key={r.kidId} className="table-row" style={{ gridTemplateColumns: cols, opacity: r.total > 0 ? 1 : 0.55 }}>
+              <span>{r.total > 0 && <input type="checkbox" aria-label={`Seleziona ${r.name}`} checked={sel.includes(r.kidId)} onChange={() => toggle(r.kidId)} style={{ width: 20, height: 20 }} />}</span>
+              <span style={{ display: 'flex', flexDirection: 'column' }}>
+                <b>Famiglia {lastName(r.name)}</b>
+                <span className="muted small">{r.name} · {SECTIONS[r.sec as keyof typeof SECTIONS]?.name ?? r.sec}{r.inv ? ` · n. ${r.inv.number} del ${itDate(r.inv.date)}` : ''}</span>
+              </span>
+              <span className="small">{r.lines.length ? r.lines.map((l) => (l.kind === 'retta' ? 'Retta' : l.kind === 'bollo' ? 'Bollo' : l.label ?? l.desc.split(' – ')[0])).join(', ') : <span className="muted">Niente da pagare</span>}</span>
+              <b>{eur2(r.total)}</b>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
+                {r.total > 0 || r.state !== 'todo' ? <span className={`badge ${late ? 'bad' : BILL_STATE_META[r.state].cls}`}>{late ? 'Avviso scaduto' : BILL_STATE_META[r.state].label}</span> : null}
+                {r.state === 'sent' && n && <span className="muted small">Scadenza {itDate(n.due)}{n.remindedAt ? ' · promemoria inviato' : ''}</span>}
+                {r.state === 'paid' && n?.paidOn && <span className="small" style={{ color: deadline && deadline < today ? 'var(--bad-fg)' : 'var(--muted)' }}>Pagato il {itDate(n.paidOn)} · fattura entro ven {itDate(deadline!)}</span>}
+              </span>
+              <span className="row" style={{ gap: 6, justifySelf: 'end', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                {r.state === 'todo' && r.total > 0 && <button className="btn outline" style={small} disabled={!!busy} onClick={() => run('one', () => createNotices(monthKey, [r.kidId]))}>Crea avviso</button>}
+                {(r.state === 'sent' || r.state === 'paid') && n && <button className="btn outline" style={small} onClick={() => run('one', async () => { const e = await ex(); e.download(e.noticesPdf([n], school), `${e.noticeFileBase(n)}.pdf`); })}>Avviso</button>}
+                {r.state === 'sent' && <button className="btn primary" style={small} disabled={!!busy} onClick={() => run('one', () => setNoticesPaid(monthKey, [r.kidId], paidOn))} title={`Segna pagato il ${itDate(paidOn)}`}>Pagato</button>}
+                {r.state === 'paid' && <button className="btn primary" style={small} disabled={!!busy} onClick={() => run('one', () => issueInvoices(monthKey, [r.kidId], invDate))}>Emetti fattura</button>}
+                {r.inv && (
+                  <>
+                    <button className="btn outline" style={small} onClick={async () => { const e = await ex(); e.download(e.invoicesPdf([r.inv!], school), `${e.fileBase(r.inv!)}.pdf`); }}>PDF</button>
+                    <button className="btn outline" style={small} title="File XML FatturaPA per il gestionale" onClick={async () => { const e = await ex(); e.download(new Blob([e.fatturaPaXml(r.inv!, school)], { type: 'application/xml' }), e.xmlFileName(r.inv!, school)); }}>XML</button>
+                  </>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {issued.length > 0 && (
         <div className="card">
-          <h2>Scarica le fatture di {month.label}</h2>
+          <div className="row between wrap">
+            <h2>Scarica le fatture di {month.label}</h2>
+            {exportDates.length > 1 && (
+              <label className="row small" style={{ gap: 8, fontWeight: 700 }}>
+                Quali
+                <select className="input" style={{ width: 'auto' }} value={exportDate} onChange={(e) => setExportDate(e.target.value)}>
+                  <option value="tutte">Tutte del mese ({issued.length})</option>
+                  {exportDates.map((d) => <option key={d} value={d}>Emesse il {itDate(d)} ({issued.filter((i) => i.date === d).length})</option>)}
+                </select>
+              </label>
+            )}
+          </div>
           <div className="xml-import">
             <div className="stack" style={{ gap: 6 }}>
               <b style={{ fontSize: 18 }}>Fatture elettroniche per il gestionale (Portale Azienda)</b>
               <span className="small">
-                {issued.length} file XML FatturaPA, uno per fattura, tipo documento <b>TD01</b>, nome file nel formato richiesto
-                ({issued.length ? <code>IT{school.piva}_…xml</code> : null}). Si caricano in “Importazione documenti di vendita emessi”.
+                {exportList.length} file XML FatturaPA, uno per fattura, tipo documento <b>TD01</b>, nome file nel formato richiesto
+                (<code>IT{school.piva}_…xml</code>). Si caricano in “Importazione documenti di vendita emessi”. Per non importare due volte la stessa fattura scegli in alto solo quelle emesse in un giorno.
               </span>
             </div>
             {issues.length > 0 && (
@@ -95,14 +268,14 @@ export function Fatturazione() {
               </div>
             )}
             <div className="row wrap" style={{ gap: 10 }}>
-              <button className="btn primary" disabled={!!busy} onClick={() => run('xml', async () => { const e = await ex(); e.download(await e.invoicesXmlZip(issued, school), `Fatture_${slug}_XML.zip`); })}>
+              <button className="btn primary" disabled={!!busy} onClick={() => run('xml', async () => { const e = await ex(); e.download(await e.invoicesXmlZip(exportList, school), `Fatture_${exportSlug}_XML.zip`); })}>
                 {busy === 'xml' ? 'Preparo…' : 'Scarica XML per importazione'}
               </button>
-              <span className="muted small">Un file ZIP. Per scaricare una sola fattura usa il pulsante XML nella sua riga qui sotto.</span>
+              <span className="muted small">Un file ZIP. Per scaricare una sola fattura usa il pulsante XML nella sua riga.</span>
             </div>
             <ol className="small xml-steps">
               <li>Apri lo ZIP scaricato ed estrai i file (tasto destro → Estrai tutto).</li>
-              <li>Nel Portale Azienda vai su <b>Importazione documenti di vendita emessi</b> e scegli Anno {month.year}, Attività IVA e Sezionale delle rette.</li>
+              <li>Nel Portale Azienda vai su <b>Importazione documenti di vendita emessi</b> e scegli Anno, Attività IVA e Sezionale delle rette.</li>
               <li>Seleziona tutti i file .xml (Ctrl+A) e trascinali nel riquadro “Trascina qui i file da importare”.</li>
               <li>Controlla che ogni riga sia in stato importato; da lì il portale le invia allo SdI e le conserva.</li>
             </ol>
@@ -111,58 +284,27 @@ export function Fatturazione() {
             <div className="export">
               <b>PDF unico</b>
               <span className="muted small">Tutte le fatture in un file, una per pagina. Comodo da stampare.</span>
-              <button className="btn primary" disabled={!!busy} onClick={() => run('pdf', async () => { const e = await ex(); e.download(e.invoicesPdf(issued, school), `Fatture_${slug}.pdf`); })}>{busy === 'pdf' ? 'Preparo…' : 'Scarica PDF'}</button>
+              <button className="btn primary" disabled={!!busy} onClick={() => run('pdf', async () => { const e = await ex(); e.download(e.invoicesPdf(exportList, school), `Fatture_${exportSlug}.pdf`); })}>{busy === 'pdf' ? 'Preparo…' : 'Scarica PDF'}</button>
             </div>
             <div className="export">
               <b>PDF separati</b>
               <span className="muted small">Un PDF per famiglia in un file ZIP, da inviare via email o in NestApp.</span>
-              <button className="btn outline" disabled={!!busy} onClick={() => run('zip', async () => { const e = await ex(); e.download(await e.invoicesPdfZip(issued, school), `Fatture_${slug}_PDF.zip`); })}>{busy === 'zip' ? 'Preparo…' : 'Scarica ZIP'}</button>
+              <button className="btn outline" disabled={!!busy} onClick={() => run('zip', async () => { const e = await ex(); e.download(await e.invoicesPdfZip(exportList, school), `Fatture_${exportSlug}_PDF.zip`); })}>{busy === 'zip' ? 'Preparo…' : 'Scarica ZIP'}</button>
             </div>
             <div className="export">
               <b>CSV per gestionale</b>
               <span className="muted small">Una riga per voce di fattura, separatore ";". Si importa in SAP, TeamSystem, Zucchetti o Excel.</span>
-              <button className="btn outline" disabled={!!busy} onClick={() => run('csv', async () => { const e = await ex(); e.download(e.invoicesCsv(issued, school), `Fatture_${slug}.csv`); })}>Scarica CSV</button>
+              <button className="btn outline" disabled={!!busy} onClick={() => run('csv', async () => { const e = await ex(); e.download(e.invoicesCsv(exportList, school), `Fatture_${exportSlug}.csv`); })}>Scarica CSV</button>
             </div>
           </div>
-          {canCancel(monthKey) && (
+          {cancelable.length > 0 && (
             <div className="row wrap small" style={{ gap: 8 }}>
-              <span className="muted">Hai sbagliato qualcosa? Puoi annullare l'ultimo lotto emesso e generarlo di nuovo.</span>
-              <button className="btn ghost" style={{ color: 'var(--bad-fg)', fontSize: 14 }} onClick={() => cancelInvoices(monthKey)}>Annulla le fatture di {month.label}</button>
+              <span className="muted">Hai sbagliato qualcosa? Le fatture emesse oggi, se sono le ultime numerate, si possono annullare: tornano “pagato, fattura da emettere”.</span>
+              <button className="btn ghost" style={{ color: 'var(--bad-fg)', fontSize: 14 }} disabled={!!busy} onClick={() => run('cancel', () => cancelInvoices(monthKey), 'Fatture annullate.')}>Annulla le {cancelable.length} fatture emesse oggi</button>
             </div>
           )}
         </div>
       )}
-
-      <div className="card">
-        <h2>{issued ? 'Fatture emesse' : 'Anteprima fatture'}</h2>
-        <div className="table-head" style={{ gridTemplateColumns: cols }}><span>Famiglia</span><span>Retta</span><span>Corsi e prestazioni</span><span>Bollo</span><span>Totale</span><span /></div>
-        {rows.map((r) => {
-          const corsi = r.lines.filter((l) => l.kind === 'corso' || l.kind === 'extra');
-          const retta = r.lines.find((l) => l.kind === 'retta')?.amount ?? 0;
-          const p = r.preview;
-          const bollo = r.lines.find((l) => l.kind === 'bollo')?.amount ?? 0;
-          return (
-            <div key={r.key} className="table-row" style={{ gridTemplateColumns: cols }}>
-              <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <b>Famiglia {lastName(r.name)}</b>
-                <span className="muted small">{r.name} · {SECTIONS[r.sec]?.name ?? r.sec}{r.inv ? ` · n. ${r.inv.number}` : ''}{p.extraId !== undefined ? ` · fattura a parte: ${invoiceTitle(p)}` : p.months ? ` · ${p.months.length} mesi (${p.monthLabel})` : ''}</span>
-              </span>
-              <span>{eur2(retta)}</span>
-              <span className="small">{corsi.length ? corsi.map((c) => `${c.label ?? c.desc.split(' – ')[0]} ${eur2(c.amount)}`).join(', ') : <span className="muted">Nessun corso</span>}</span>
-              <span>{bollo ? eur2(bollo) : '—'}</span>
-              <b>{eur2(r.total)}</b>
-              <span style={{ justifySelf: 'end' }}>
-                {r.inv && (
-                  <span className="row" style={{ gap: 6 }}>
-                    <button className="btn outline" style={{ padding: '0 14px', fontSize: 14 }} onClick={async () => { const e = await ex(); e.download(e.invoicesPdf([r.inv!], school), `${e.fileBase(r.inv!)}.pdf`); }}>PDF</button>
-                    <button className="btn outline" style={{ padding: '0 14px', fontSize: 14 }} title="File XML FatturaPA per il gestionale" onClick={async () => { const e = await ex(); e.download(new Blob([e.fatturaPaXml(r.inv!, school)], { type: 'application/xml' }), e.xmlFileName(r.inv!, school)); }}>XML</button>
-                  </span>
-                )}
-              </span>
-            </div>
-          );
-        })}
-      </div>
 
       <PrestazioniUnaTantum />
       <PagamentiInTranche />
@@ -175,10 +317,10 @@ export function Fatturazione() {
           </div>
           <button className="btn outline" onClick={() => setShowSchool((v) => !v)}>{showSchool ? 'Chiudi' : 'Modifica'}</button>
         </div>
-        {showSchool && <SchoolForm value={school} onChange={setSchool} locked={!!issued} />}
+        {showSchool && <SchoolForm value={school} onChange={setSchool} locked={Object.keys(invoices).length > 0} />}
         <div className="muted small">
-          Rette e corsi sono fatturati esenti IVA (art. 10 DPR 633/72), come nelle fatture già emesse dal gestionale. Sopra {eur2(BOLLO_THRESHOLD)} si applica il bollo virtuale da 2 €.
-          I dati delle famiglie (nomi e codici fiscali) sono ancora di esempio: con quelli finti lo SdI scarterebbe le fatture. 
+          Rette e corsi sono fatturati esenti IVA (art. 10 DPR 633/72), come nelle fatture già emesse dal gestionale. Sopra € 77,47 si applica il bollo virtuale da 2 €.
+          I dati delle famiglie (nomi e codici fiscali) sono ancora di esempio: con quelli finti lo SdI scarterebbe le fatture.
         </div>
       </div>
     </section>
@@ -219,9 +361,9 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
         <input className="input" value={value.courseText ?? DEFAULT_COURSE_TEXT} placeholder={DEFAULT_COURSE_TEXT} onChange={(e) => onChange({ ...value, courseText: e.target.value })} />
       </label>
       <div className="muted small" style={{ gridColumn: '1 / -1' }}>
-        Puoi usare {'{nome}'} (nome del corso), {'{mese}'}, {'{anno}'} e {'{sezione}'}. Esempio con novembre:
+        Puoi usare {'{nome}'} (nome del corso), {'{mese}'}, {'{anno}'} e {'{sezione}'}. Con novembre:
         “{fillText(value.courseText || DEFAULT_COURSE_TEXT, ['2026-11'], { nome: "Corso Pingu's" })}”, “{fillText(value.rettaText || DEFAULT_RETTA_TEXT, ['2026-11'], { sezione: 'Farm' })}”.
-        Per scrivere “Corso Pingu's, saldo mese di novembre” usa: {'{nome}'}, saldo mese di {'{mese}'}.
+        Per “Corso Pingu's, saldo mese di novembre” scrivi: {'{nome}'}, saldo mese di {'{mese}'}. Valgono per gli avvisi e le fatture ancora da fare.
       </div>
       <label className="flagchk" style={{ alignSelf: 'end' }}>
         <input type="checkbox" checked={value.bolloToFamily} onChange={(e) => onChange({ ...value, bolloToFamily: e.target.checked })} />
@@ -240,7 +382,7 @@ function ImportCard() {
     try {
       const data = parseFatturaXml(await f.text());
       const r = await importInvoice(data);
-      setMsg({ ok: true, text: `${r.existing ? 'Famiglia già presente' : 'Aggiunta la famiglia'} ${data.payer.name} (CF ${data.payer.cf}) con ${r.courses.map((c) => `${c.name} ${eur2(c.price)}/mese`).join(', ')}. Ora scegli un mese non ancora fatturato e genera le fatture: la sua avrà solo la prestazione, senza retta.` });
+      setMsg({ ok: true, text: `${r.existing ? 'Famiglia già presente' : 'Aggiunta la famiglia'} ${data.payer.name} (CF ${data.payer.cf}) con ${r.courses.map((c) => `${c.name} ${eur2(c.price)}/mese`).join(', ')}. Ora crea il suo avviso di pagamento: avrà solo la prestazione, senza retta. La fattura si emette dopo il pagamento.` });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'File non valido.' });
     }
