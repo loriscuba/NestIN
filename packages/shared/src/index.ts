@@ -13,3 +13,4 @@ export { LoginScreen, ChangePasswordScreen, ResetPasswordScreen, isDemoMode, lea
 export * from './prefs';
 export * from './visibility';
 export * from './sections';
+export { PasswordInput } from './PasswordInput';
