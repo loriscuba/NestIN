@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
-import { iosSafariMajor, openInstallGuide, useInstall, type Platform } from './install';
+import { useEffect, useMemo, useState } from 'react';
+import qrcode from 'qrcode-generator';
+import { detectDevice, deviceLabel, openInstallGuide, useInstall, type DeviceInfo } from './install';
 
-type Tab = 'android' | 'iphone';
-const tabOf = (p: Platform): Tab => (p === 'ios-safari' || p === 'ios-other' ? 'iphone' : 'android');
 
 /** Icona "Condividi" di Safari (quadrato con freccia in su), per riconoscerla al volo. */
 const ShareIcon = () => (
@@ -25,15 +24,69 @@ const AddKey = () => (
 );
 const Dots = () => <b aria-label="menu con tre puntini" style={{ letterSpacing: 1 }}>⋮</b>;
 
+type GuideKey =
+  | 'iphone-safari' | 'ipad-safari' | 'iphone-chrome' | 'ios-open-safari'
+  | 'android-chrome' | 'android-samsung' | 'android-firefox' | 'android-edge' | 'android-open-chrome'
+  | 'desktop';
+
+/** Le guide che il genitore può scegliere a mano ("non è il vostro telefono?"). */
+const GUIDES: { key: GuideKey; label: string }[] = [
+  { key: 'iphone-safari', label: 'iPhone con Safari' },
+  { key: 'iphone-chrome', label: 'iPhone con Chrome' },
+  { key: 'ipad-safari', label: 'iPad con Safari' },
+  { key: 'android-chrome', label: 'Android con Chrome' },
+  { key: 'android-samsung', label: 'Samsung con Samsung Internet' },
+  { key: 'android-firefox', label: 'Android con Firefox' },
+  { key: 'android-edge', label: 'Android con Edge' },
+  { key: 'desktop', label: 'Computer' }
+];
+
+/** Telefono + browser → la guida giusta. */
+function guideFor(d: DeviceInfo): GuideKey {
+  if (d.device === 'iphone' || d.device === 'ipad') {
+    if (d.browser === 'safari') return d.device === 'ipad' ? 'ipad-safari' : 'iphone-safari';
+    if (d.browser === 'chrome') return 'iphone-chrome';
+    return 'ios-open-safari';
+  }
+  if (d.device === 'android') {
+    if (d.browser === 'chrome') return 'android-chrome';
+    if (d.browser === 'samsung') return 'android-samsung';
+    if (d.browser === 'firefox') return 'android-firefox';
+    if (d.browser === 'edge') return 'android-edge';
+    return 'android-open-chrome';
+  }
+  return 'desktop';
+}
+
+/** Modello del telefono da Chrome per Android (lo user agent ormai lo nasconde). Solo in memoria. */
+function useDevice(): DeviceInfo {
+  const [d, setD] = useState<DeviceInfo>(() => detectDevice());
+  useEffect(() => {
+    const uad = (navigator as Navigator & { userAgentData?: { getHighEntropyValues: (h: string[]) => Promise<{ model?: string }> } }).userAgentData;
+    if (d.device !== 'android' || d.brand || !uad) return;
+    uad.getHighEntropyValues(['model']).then(({ model }) => {
+      if (model) setD((x) => ({ ...x, brand: detectDevice(`Android ${model}`).brand ?? model }));
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return d;
+}
+
+const LastStep = ({ ios }: { ios?: boolean }) => (
+  <li><span>Aprite NestApp dall’icona col pinguino{ios ? ' e rientrate con il codice famiglia: da lì arrivano anche le notifiche' : ''}.</span></li>
+);
+
 /**
- * Guida passo passo per Android e iPhone. Si apre sulla scheda del telefono in uso,
- * ma si può guardare anche l'altra (es. per aiutare l'altro genitore).
+ * Guida all'installazione su misura: riconosce telefono e browser e mostra solo i passi giusti.
+ * "Non è il vostro telefono?" lascia scegliere un'altra guida (es. per aiutare l'altro genitore).
  */
 export function InstallSteps({ onDone }: { onDone?: () => void }) {
   const inst = useInstall();
-  const [tab, setTab] = useState<Tab>(tabOf(inst.platform));
+  const dev = useDevice();
+  const auto = guideFor(dev);
+  const [pick, setPick] = useState<GuideKey | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const key = pick ?? auto;
   const url = window.location.href.split('#')[0];
 
   if (inst.installed) {
@@ -52,59 +105,158 @@ export function InstallSteps({ onDone }: { onDone?: () => void }) {
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); }
   };
+  const copyBtn = (label: string) => (
+    <button className="pbtn outline" onClick={copy}>{copied ? 'Indirizzo copiato' : label}</button>
+  );
+  const promptBtn = key === auto && inst.canPrompt && (
+    <>
+      <button className="pbtn primary" onClick={install}>Installa NestApp</button>
+      <div className="small muted" style={{ textAlign: 'center' }}>Un tocco e confermate. Se non funziona:</div>
+    </>
+  );
 
   return (
     <div className="install-guide">
-      <div className="seg" role="tablist" aria-label="Tipo di telefono">
-        <button role="tab" aria-selected={tab === 'android'} className={tab === 'android' ? 'on' : ''} onClick={() => setTab('android')}>Android</button>
-        <button role="tab" aria-selected={tab === 'iphone'} className={tab === 'iphone' ? 'on' : ''} onClick={() => setTab('iphone')}>iPhone</button>
-      </div>
-
-      {tab === 'android' ? (
-        <>
-          {inst.canPrompt && (
-            <button className="pbtn primary" onClick={install}>📲 Installa NestApp</button>
-          )}
-          {inst.canPrompt && <div className="small muted" style={{ textAlign: 'center' }}>Se il pulsante non funziona, ecco come fare a mano:</div>}
-          <ol className="steps">
-            <li>Aprite questa pagina con <b>Chrome</b>.</li>
-            <li>Toccate il menu <Dots /> in alto a destra.</li>
-            <li>Scegliete <b>Installa app</b> (oppure <b>Aggiungi a schermata Home</b>) e confermate.</li>
-            <li>Da ora aprite NestApp dall’icona col pinguino.</li>
-          </ol>
-          <div className="small muted">Con Samsung Internet: menu ≡ in basso, poi <b>Aggiungi pagina a</b> → <b>Schermata Home</b>.</div>
-        </>
+      {pick === null ? (
+        <div className="detected">
+          <span className="small muted">{dev.device === 'desktop' ? 'State usando' : 'Il vostro telefono'}</span>
+          <b>{deviceLabel(dev)}</b>
+        </div>
       ) : (
-        <IosSteps other={inst.platform === 'ios-other'} copied={copied} onCopy={copy} />
+        <div className="detected"><span className="small muted">Guida per</span><b>{GUIDES.find((g) => g.key === key)?.label}</b></div>
       )}
-      {inst.platform === 'desktop' && (
-        <div className="small muted">State usando un computer: aprite <b>{url.replace(/^https?:\/\//, '')}</b> dal telefono.</div>
+
+      {promptBtn}
+
+      {key === 'iphone-safari' && <IosSafariSteps safari={pick ? undefined : dev.safari} />}
+
+      {key === 'ipad-safari' && (
+        <ol className="ios-flow">
+          <li><span>Toccate <ShareKey /> <b>Condividi</b> in alto a destra (se non c’è, prima <MoreKey />).</span></li>
+          <li><span>Toccate <AddKey /> <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>.</span></li>
+          <LastStep ios />
+        </ol>
       )}
+
+      {key === 'iphone-chrome' && (
+        <>
+          <ol className="ios-flow">
+            <li><span>Toccate <ShareKey /> <b>Condividi</b> nella barra dell’indirizzo, in alto a destra.</span></li>
+            <li><span>Scorrete e toccate <AddKey /> <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>.</span></li>
+            <LastStep ios />
+          </ol>
+          <div className="small muted">Non trovate la voce? Copiate l’indirizzo e apritelo in Safari.</div>
+          {copyBtn('Copia l’indirizzo')}
+        </>
+      )}
+
+      {key === 'ios-open-safari' && (
+        <>
+          <div className="badge warn" style={{ whiteSpace: 'normal' }}>
+            {dev.browser === 'inapp'
+              ? <>Siete dentro {dev.inApp ?? 'un’app'}: da qui non si installa. Aprite la pagina in <b>Safari</b>.</>
+              : <>Su iPhone NestApp si installa da <b>Safari</b>.</>}
+          </div>
+          <a className="pbtn primary as-btn" href={`x-safari-${url}`}>Apri in Safari</a>
+          <ol className="ios-flow">
+            <li><span>Se il pulsante non funziona: toccate <MoreKey /> o l’icona della bussola e scegliete <b>Apri in Safari</b> (o <b>Apri nel browser</b>).</span></li>
+            <li><span>Oppure copiate l’indirizzo e incollatelo in Safari.</span></li>
+          </ol>
+          {copyBtn('Copia l’indirizzo')}
+        </>
+      )}
+
+      {key === 'android-chrome' && (
+        <ol className="ios-flow">
+          <li><span>Toccate <Key label="menu">⋮</Key> in alto a destra.</span></li>
+          <li><span>Toccate <b>Aggiungi a schermata Home</b> (o <b>Installa app</b>), poi <b>Installa</b>.</span></li>
+          <LastStep />
+        </ol>
+      )}
+
+      {key === 'android-samsung' && (
+        <ol className="ios-flow">
+          <li><span>Toccate <Key label="menu">☰</Key> in basso a destra.</span></li>
+          <li><span>Toccate <b>Aggiungi pagina a</b>, poi <b>Schermata Home</b> e <b>Aggiungi</b>.</span></li>
+          <LastStep />
+        </ol>
+      )}
+
+      {key === 'android-firefox' && (
+        <ol className="ios-flow">
+          <li><span>Toccate <Key label="menu">⋮</Key> (in alto o in basso a destra).</span></li>
+          <li><span>Toccate <b>Aggiungi alla schermata Home</b> (o <b>Installa</b>), poi <b>Aggiungi</b>.</span></li>
+          <LastStep />
+        </ol>
+      )}
+
+      {key === 'android-edge' && (
+        <ol className="ios-flow">
+          <li><span>Toccate <MoreKey /> in basso.</span></li>
+          <li><span>Toccate <b>Aggiungi al telefono</b>, poi <b>Installa</b>.</span></li>
+          <LastStep />
+        </ol>
+      )}
+
+      {key === 'android-open-chrome' && (
+        <>
+          <div className="badge warn" style={{ whiteSpace: 'normal' }}>
+            {dev.browser === 'inapp'
+              ? <>Siete dentro {dev.inApp ?? 'un’app'}: da qui non si installa. Aprite la pagina in <b>Chrome</b>.</>
+              : <>Con questo browser non si installa: aprite la pagina in <b>Chrome</b>.</>}
+          </div>
+          <a className="pbtn primary as-btn" href={chromeIntent(url)}>Apri in Chrome</a>
+          <div className="small muted">Se non si apre: toccate <Dots /> in alto a destra e scegliete <b>Apri in Chrome</b> (o <b>Apri nel browser</b>), oppure copiate l’indirizzo.</div>
+          {copyBtn('Copia l’indirizzo')}
+        </>
+      )}
+
+      {key === 'desktop' && <DesktopQr url={url} canPrompt={key === auto && inst.canPrompt} />}
+
       {msg && <div className="badge ok" role="status" style={{ whiteSpace: 'normal' }}>{msg}</div>}
+
+      <details className="other-guides">
+        <summary>Non è il vostro telefono? Scegliete un’altra guida</summary>
+        <select className="input" aria-label="Scegli la guida" value={key} onChange={(e) => setPick(e.target.value as GuideKey)}>
+          {GUIDES.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
+          {!GUIDES.some((g) => g.key === key) && <option value={key}>Il vostro telefono</option>}
+        </select>
+        {pick !== null && <button className="linkish" onClick={() => setPick(null)}>Torna alla guida per questo telefono</button>}
+      </details>
     </div>
   );
 }
 
+/** Link che su Android apre la pagina direttamente in Chrome (anche da dentro Instagram/Facebook). */
+const chromeIntent = (url: string) => {
+  const u = new URL(url);
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(':', '')};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+};
+
+/** Sul computer: QR code da inquadrare con il telefono (generato qui, niente servizi esterni). */
+function DesktopQr({ url, canPrompt }: { url: string; canPrompt: boolean }) {
+  const svg = useMemo(() => {
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+  }, [url]);
+  return (
+    <>
+      <div className="small">NestApp è fatta per il telefono. Inquadrate il codice con la <b>fotocamera</b> del telefono e toccate il link che compare: lì vedrete la guida giusta.</div>
+      <div className="qr" role="img" aria-label="QR code con l’indirizzo di NestApp" dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="small muted" style={{ textAlign: 'center', wordBreak: 'break-all' }}>{url.replace(/^https?:\/\//, '')}</div>
+      {canPrompt && <div className="small muted" style={{ textAlign: 'center' }}>Potete anche installarla su questo computer con il pulsante sopra.</div>}
+    </>
+  );
+}
+
 /**
- * Passi per iPhone. Safari 26 (iOS 26) nasconde Condividi nel menu •••; prima stava nella barra.
- * Se il genitore è già in Safari il passo "aprite con Safari" non serve.
+ * iPhone con Safari. Safari 26 (iOS 26) nasconde Condividi nel menu •••; prima stava nella barra.
+ * safari = versione riconosciuta; undefined = non si sa (guida scelta a mano): passi per entrambe.
  */
-function IosSteps({ other, copied, onCopy }: { other: boolean; copied: boolean; onCopy: () => void }) {
-  if (other) {
-    return (
-      <>
-        <div className="badge warn" style={{ whiteSpace: 'normal' }}>Su iPhone NestApp si installa da <b>Safari</b>.</div>
-        <ol className="steps">
-          <li>Copiate l’indirizzo con il pulsante qui sotto.</li>
-          <li>Aprite <b>Safari</b>, incollatelo nella barra e aprite la pagina.</li>
-          <li>Toccate <b>Installate NestApp</b> e seguite i passi.</li>
-        </ol>
-        <button className="pbtn primary" onClick={onCopy}>{copied ? 'Copiato! Ora apritelo in Safari' : 'Copia l’indirizzo'}</button>
-      </>
-    );
-  }
-  const v = iosSafariMajor();
-  const old = v !== null && v < 26;
+function IosSafariSteps({ safari }: { safari?: number }) {
+  const old = safari !== undefined && safari < 26;
   return (
     <ol className="ios-flow">
       {old ? (
@@ -113,8 +265,8 @@ function IosSteps({ other, copied, onCopy }: { other: boolean; copied: boolean; 
         <li><span>Nella barra in basso toccate <MoreKey /> o <MenuKey /> (accanto all’indirizzo), poi <ShareKey /> <b>Condividi</b>.<br /><span className="muted">Se vedete già <ShareKey /> nella barra, toccate quello.</span></span></li>
       )}
       <li><span>Scorrete l’elenco verso il basso e toccate <AddKey /> <b>Aggiungi alla schermata Home</b>.</span></li>
-      <li><span>{old ? '' : <>Lasciate acceso <b>Apri come app web</b> e </>}{old ? 'Toccate' : 'toccate'} <b>Aggiungi</b> in alto a destra.</span></li>
-      <li><span>Aprite NestApp dall’icona col pinguino e rientrate con il codice famiglia: da lì arrivano anche le notifiche.</span></li>
+      <li><span>{old ? 'Toccate' : <>Lasciate acceso <b>Apri come app web</b> e toccate</>} <b>Aggiungi</b> in alto a destra.</span></li>
+      <LastStep ios />
     </ol>
   );
 }
@@ -150,6 +302,14 @@ export function InstallSheet() {
   );
 }
 
+/** Una riga sotto "Installate NestApp" adatta al telefono e al browser. */
+function cardHint(d: DeviceInfo): string {
+  if (d.browser === 'inapp') return d.device === 'android' ? 'Aprite la pagina in Chrome: vi spieghiamo come.' : 'Aprite la pagina in Safari: vi spieghiamo come.';
+  if (d.device === 'desktop') return 'Inquadrate il QR code con il telefono.';
+  if (d.device === 'iphone' || d.device === 'ipad') return 'Su iPhone serve anche per ricevere le notifiche.';
+  return 'Si apre dall’icona, come un’app normale.';
+}
+
 /**
  * Invito compatto a installare l'app (accesso, colloqui). Non compare se è già installata.
  * Su Android con il pulsante del browser disponibile installa subito, altrimenti apre la guida.
@@ -166,11 +326,7 @@ export function InstallCard({ onLater }: { onLater?: () => void }) {
       <img src="icon-192.png" alt="" width={40} height={40} className="app-icon" />
       <div style={{ flex: '1 1 auto', minWidth: 0 }}>
         <b>Installate NestApp sul telefono</b>
-        <div className="small muted">
-          {inst.platform === 'ios-safari' || inst.platform === 'ios-other'
-            ? 'Su iPhone serve anche per ricevere le notifiche.'
-            : 'Si apre dall’icona, come un’app normale.'}
-        </div>
+        <div className="small muted">{cardHint(detectDevice())}</div>
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <button className="pbtn primary small-btn" onClick={go}>{inst.canPrompt ? 'Installa' : 'Come si fa'}</button>
           {onLater && <button className="pbtn outline small-btn" onClick={onLater}>Non ora</button>}

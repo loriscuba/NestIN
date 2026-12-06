@@ -89,3 +89,13 @@ body { background: #e9e3d5; }
   .ios-bar .phone-body { padding-bottom: 84px; }
   .ios-bar .sheet-back { align-items: flex-end; }
 }
+
+/* Guida su misura per telefono e browser */
+.detected { display: flex; flex-direction: column; gap: 0; padding: 10px 14px; border-radius: 14px; background: var(--cream); }
+.as-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.qr { width: 200px; max-width: 70%; align-self: center; background: #fff; padding: 6px; border-radius: 12px; border: 1px solid var(--line); }
+.qr svg { display: block; width: 100%; height: auto; }
+.other-guides { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.other-guides summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--navy); min-height: 36px; display: flex; align-items: center; list-style: none; text-decoration: underline; }
+.other-guides summary::-webkit-details-marker { display: none; }
+.other-guides[open] summary { margin-bottom: 8px; }
