@@ -11,6 +11,7 @@ import { Rette } from './pages/Rette';
 import { Colloqui } from './pages/Colloqui';
 import { CodeLogin, AccountMenu } from './pages/Accesso';
 import { NotifyPrompt } from './NotifyPrompt';
+import { SaveCodeCard } from './SaveCodeCard';
 import { PUSH_OFF_PREF, syncPush } from './push';
 import { InstallSheet } from './InstallGuide';
 import { Guida } from './pages/Guida';
@@ -77,7 +78,8 @@ export function App() {
   useSchoolSectionsSync(cloud.role === 'family' ? cloud.userId : null);
   const [demo, setDemo] = useState(false); // demo: solo in memoria, ricaricando si torna all'accesso
   const family = cloud.role === 'family';
-  const [guide, setGuide] = useState(false); // guida alla prenotazione dalla schermata di accesso
+  // Guida alla prenotazione dalla schermata di accesso; il link …/nestapp/#/guida (nel messaggio WhatsApp) la apre subito.
+  const [guide, setGuide] = useState(() => window.location.hash.startsWith('#/guida'));
   // Riallinea l'iscrizione alle notifiche, se il genitore non le ha spente dall'app.
   useEffect(() => {
     if (!family) return;
@@ -93,7 +95,7 @@ export function App() {
       return (
         <Shell>
           <div className="phone-body guide">
-            <Guida backLabel="Torna all’accesso" onBack={() => setGuide(false)} onDemo={() => { setGuide(false); setDemo(true); }} />
+            <Guida backLabel="Torna all’accesso" onBack={() => { if (window.location.hash.startsWith('#/guida')) window.history.replaceState(null, '', window.location.pathname + '#/'); setGuide(false); }} onDemo={() => { setGuide(false); setDemo(true); }} />
           </div>
         </Shell>
       );
@@ -145,6 +147,7 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
         )}
       </div>
       <div className="phone-body">
+        {!demo && <SaveCodeCard />}
         <Routes>
           {shown.length === 0 && <Route path="*" element={<div className="muted" style={{ margin: 'auto' }}>Al momento non ci sono sezioni attive.</div>} />}
           {shown.map((s) => <Route key={s.to} path={s.to} element={s.element} />)}

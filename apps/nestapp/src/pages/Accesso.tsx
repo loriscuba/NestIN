@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BrandMark, signInWithCode, signOut, useCloud } from '@nestin/shared';
 import { disablePush } from '../push';
+import { rememberUsedCode } from '../SaveCodeCard';
 import { InstallCard } from '../InstallGuide';
 import { useNavigate } from 'react-router-dom';
 
@@ -31,9 +32,10 @@ export function CodeLogin({ onGuide }: { onGuide: () => void }) {
   const go = async (c: string) => {
     setBusy(true);
     setErr(null);
+    rememberUsedCode(c); // prima dell'accesso: la schermata principale può comparire prima che la funzione risponda
     const e = await signInWithCode(c);
     setBusy(false);
-    if (e) setErr(e);
+    if (e) { setErr(e); rememberUsedCode(null); }
     else if (window.location.hash.includes('codice=')) window.history.replaceState(null, '', window.location.pathname + '#/');
   };
   // Link con il codice: entra da solo.

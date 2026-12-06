@@ -8,6 +8,9 @@ const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 const WEEKDAYS_LONG = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
 const DURATIONS = [10, 15, 20, 30, 45];
 const GAPS = [0, 5, 10];
+/** Slot in più oltre ai bambini (-1 = tutti gli orari della disponibilità). */
+const EXTRAS = [0, 2, 5, -1];
+type Range = { from: string; to: string };
 const STEPS = ['Giorni', 'Orari', 'Durata', 'Per chi', 'Riepilogo'];
 
 const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -70,7 +73,7 @@ function DayPicker({ dates, setDates }: { dates: string[]; setDates: (d: string[
   );
 }
 
-function Ranges({ ranges, setRanges }: { ranges: { from: string; to: string }[]; setRanges: (r: { from: string; to: string }[]) => void }) {
+function Ranges({ ranges, setRanges }: { ranges: Range[]; setRanges: (r: Range[]) => void }) {
   return (
     <div className="stack" style={{ gap: 8 }}>
       {ranges.map((r, i) => (
@@ -83,6 +86,22 @@ function Ranges({ ranges, setRanges }: { ranges: { from: string; to: string }[];
         </div>
       ))}
       <div><button type="button" className="btn outline" onClick={() => setRanges([...ranges, { from: '14:00', to: '15:00' }])}>+ Aggiungi un’altra fascia</button></div>
+    </div>
+  );
+}
+
+/** Orari diversi per ogni giorno scelto: si parte dagli orari comuni e si cambia solo dove serve. */
+function DayRanges({ dates, common, perDate, setPerDate }: {
+  dates: string[]; common: Range[]; perDate: Record<string, Range[]>; setPerDate: (p: Record<string, Range[]>) => void;
+}) {
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      {dates.map((d) => (
+        <div key={d} className="stack" style={{ gap: 6, paddingBottom: 10, borderBottom: '1px solid var(--line-soft)' }}>
+          <strong style={{ textTransform: 'capitalize' }}>{fmtDate(d)}</strong>
+          <Ranges ranges={perDate[d] ?? common} setRanges={(r) => setPerDate({ ...perDate, [d]: r })} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -124,7 +143,11 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const [guided, setGuided] = useState(true);
   const [step, setStep] = useState(0);
   const [dates, setDates] = useState<string[]>([]);
-  const [ranges, setRanges] = useState([{ from: '16:30', to: '18:00' }]);
+  const [ranges, setRanges] = useState<Range[]>([{ from: '16:30', to: '18:00' }]);
+  /** Orari diversi giorno per giorno (es. martedì dalle 13, giovedì dalle 16:30). */
+  const [byDay, setByDay] = useState(false);
+  const [perDateAll, setPerDate] = useState<Record<string, Range[]>>({});
+  const [extra, setExtra] = useState(0);
   const [mins, setMins] = useState(20);
   const [gap, setGap] = useState(0);
   const myClasses = classesOfTeacher(cls, teacherId);
@@ -133,8 +156,13 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const [done, setDone] = useState<string | null>(null);
   const tgt = target || (myClasses[0] ? `class:${myClasses[0].id}` : 'kids');
 
-  const plan = useMemo(() => planSlots({ dates, ranges, mins, gap }), [dates, ranges, mins, gap]);
-  const perDay = useMemo(() => planSlots({ dates: ['x'], ranges, mins, gap }).length, [ranges, mins, gap]);
+  const perDate = byDay ? perDateAll : undefined;
+  const plan = useMemo(() => planSlots({ dates, ranges, mins, gap, perDate }), [dates, ranges, mins, gap, perDate]);
+  /** Colloqui possibili nel giorno più corto (0 = una fascia non basta per un colloquio). */
+  const perDay = useMemo(() => {
+    const days = byDay && dates.length ? dates : ['x'];
+    return Math.min(...days.map((d) => planSlots({ dates: [d], ranges, mins, gap, perDate }).length));
+  }, [byDay, dates, ranges, mins, gap, perDate]);
   const mine = existing.filter((s) => s.teacherId === teacherId);
   /** Orari della disponibilità ancora liberi per questa maestra. */
   const free = plan.filter((p) => !mine.some((s) => overlaps({ ...p, mins }, s)));
@@ -144,8 +172,9 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const targetKids = targetClass ? targetClass.kidIds : myKids;
   const firstKid = kids.find((k) => targetKids.includes(k.id));
   const sec = targetClass?.sec ?? firstKid?.sec ?? SECTION_IDS[0];
-  /** Regola: uno slot per bambino. Si usano i primi orari liberi, in ordine di giorno e ora. */
-  const fresh = free.slice(0, targetKids.length);
+  /** Regola: uno slot per bambino (più l'eventuale margine). Si usano i primi orari liberi, in ordine di giorno e ora. */
+  const wanted = extra < 0 ? free.length : targetKids.length + extra;
+  const fresh = free.slice(0, wanted);
   const unused = free.length - fresh.length;
   const targetLabel = targetClass ? `la ${groupWord(cls.structure)} ${targetClass.name}` : `tutti i bambini assegnati a ${teacherName}`;
 
@@ -155,13 +184,14 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
       ...(targetClass ? { classId: targetClass.id } : { kidIds: [...myKids] })
     }));
     onCreate(drafts);
-    setDone(`Creati ${drafts.length} slot (uno per bambino) per ${targetLabel}. Le famiglie li vedono subito in NestApp.`);
-    setDates([]); setStep(0);
+    const more = drafts.length > targetKids.length ? `, ${drafts.length - targetKids.length} di margine` : '';
+    setDone(`Creati ${drafts.length} slot (uno per bambino${more}) per ${targetLabel}. Le famiglie li vedono subito in NestApp.`);
+    setDates([]); setPerDate({}); setStep(0);
   };
 
   const issues = [
     !dates.length && 'Scegli almeno un giorno.',
-    !perDay && 'Le fasce orarie sono troppo corte per la durata scelta.',
+    !perDay && (byDay ? 'In almeno un giorno le fasce orarie sono troppo corte per la durata scelta.' : 'Le fasce orarie sono troppo corte per la durata scelta.'),
     !targetKids.length && 'Non ci sono bambini a cui offrire gli slot: controlla classi e maestre in Classi.'
   ].filter(Boolean) as string[];
   const stepOk = [dates.length > 0, perDay > 0, mins > 0, targetKids.length > 0, issues.length === 0 && fresh.length > 0];
@@ -169,7 +199,13 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const parts = [
     <DayPicker key="d" dates={dates} setDates={setDates} />,
     <div key="o" className="stack" style={{ gap: 8 }}>
-      <Ranges ranges={ranges} setRanges={setRanges} />
+      <div className="row wrap" style={{ gap: 6 }}>
+        <button type="button" className={`chip${!byDay ? ' on' : ''}`} onClick={() => setByDay(false)}>Stessi orari tutti i giorni</button>
+        <button type="button" className={`chip${byDay ? ' on' : ''}`} onClick={() => setByDay(true)} disabled={!dates.length}>Orari diversi per giorno</button>
+      </div>
+      {byDay && dates.length
+        ? <DayRanges dates={dates} common={ranges} perDate={perDateAll} setPerDate={setPerDate} />
+        : <Ranges ranges={ranges} setRanges={setRanges} />}
       <div className="small muted">Gli slot partono dall’inizio di ogni fascia e si fermano quando non c’è più spazio per un colloquio intero.</div>
     </div>,
     <div key="t" className="stack" style={{ gap: 8 }}>
@@ -188,9 +224,18 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
         Tutti i bambini assegnati a {teacherName} · {myKids.length}
       </label>
       {!myClasses.length && !myKids.length && <div className="small muted">Questa maestra non ha ancora classi o bambini: l’Amministratore li assegna in Classi.</div>}
+      <div className="label" style={{ marginTop: 6 }}>Slot in più, oltre a uno per bambino</div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        {EXTRAS.map((x) => (
+          <button type="button" key={x} className={`chip${extra === x ? ' on' : ''}`} onClick={() => setExtra(x)}>
+            {x === 0 ? 'Nessuno' : x < 0 ? 'Tutti gli orari' : `+${x}`}
+          </button>
+        ))}
+      </div>
+      <div className="small muted">Il margine lascia qualche scelta in più alle famiglie. Gli slot non prenotati si eliminano quando vuoi.</div>
     </div>,
     <div key="r" className="stack" style={{ gap: 8 }}>
-      <div><b>{fresh.length} slot</b> da {mins} min, uno per ognuno dei {targetKids.length} bambini ({targetLabel}).</div>
+      <div><b>{fresh.length} slot</b> da {mins} min, uno per ognuno dei {targetKids.length} bambini ({targetLabel}){fresh.length > targetKids.length ? <>, più {fresh.length - targetKids.length} di margine</> : null}.</div>
       {unused > 0 && <div className="small muted">Bastano i primi orari: altri {unused} orari della tua disponibilità restano liberi e non vengono creati.</div>}
       {skipped > 0 && <div className="small muted">{skipped} orari saltati perché {teacherName} ha già uno slot in quel momento.</div>}
       {fresh.length > 0 && fresh.length < targetKids.length && (

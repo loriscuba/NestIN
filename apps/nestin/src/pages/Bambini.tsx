@@ -141,7 +141,7 @@ export function Bambini() {
               </div>
             )}
             {can('fatturazione') && <VociManuali kidId={sel.id} />}
-            <FamilyCode kidId={sel.id} kidName={sel.name} />
+            <FamilyCode kidId={sel.id} kidName={sel.name} contatto={sel.contatto} />
             {can('rette') && (
               <div>
                 <div className="label">Retta di ottobre</div>
