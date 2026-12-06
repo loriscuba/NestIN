@@ -84,6 +84,7 @@ export function InstallSteps({ onDone }: { onDone?: () => void }) {
   const dev = useDevice();
   const auto = guideFor(dev);
   const [pick, setPick] = useState<GuideKey | null>(null);
+  const [showOther, setShowOther] = useState(false); // niente <details>: su Safari iPhone non si apriva
   const [msg, setMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const key = pick ?? auto;
@@ -215,14 +216,22 @@ export function InstallSteps({ onDone }: { onDone?: () => void }) {
 
       {msg && <div className="badge ok" role="status" style={{ whiteSpace: 'normal' }}>{msg}</div>}
 
-      <details className="other-guides">
-        <summary>Non è il vostro telefono? Scegliete un’altra guida</summary>
-        <select className="input" aria-label="Scegli la guida" value={key} onChange={(e) => setPick(e.target.value as GuideKey)}>
+      <div className="other-guides">
+        {!showOther && pick === null ? (
+          <button type="button" className="linkish" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => setShowOther(true)}>
+            Non è il vostro telefono? Scegliete un’altra guida
+          </button>
+        ) : (
+        <>
+        <label className="small muted" htmlFor="altra-guida">Scegliete il telefono e il browser</label>
+        <select id="altra-guida" className="input" aria-label="Scegli la guida" value={key} onChange={(e) => setPick(e.target.value as GuideKey)}>
           {GUIDES.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
           {!GUIDES.some((g) => g.key === key) && <option value={key}>Il vostro telefono</option>}
         </select>
-        {pick !== null && <button className="linkish" onClick={() => setPick(null)}>Torna alla guida per questo telefono</button>}
-      </details>
+        {pick !== null && <button type="button" className="linkish" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => { setPick(null); setShowOther(false); }}>Torna alla guida per questo telefono</button>}
+        </>
+        )}
+      </div>
     </div>
   );
 }
