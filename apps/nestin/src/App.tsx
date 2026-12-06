@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { BrandMark, ChangePasswordScreen, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
+import { BrandMark, ChangePasswordScreen, ResetPasswordScreen, CloudAccount, DEMO_DATE, LoginScreen, isDemoMode, leaveDemoMode, useClasses, useClassesCloud, useCloud, useSchoolSectionsSync } from '@nestin/shared';
 import { ROLE_LABEL, SECTIONS_MAP } from './permissions';
 import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
@@ -53,6 +53,7 @@ export function App() {
   /** Si entra solo dopo l'accesso; la modalità demo è possibile solo se il server non risponde. */
   const [demo, setDemo] = useState(isDemoMode);
   const menu = useSidebar();
+  if (cloud.recovery) return <ResetPasswordScreen />;
   if (!staffLogged && !demo) return <LoginScreen onDemo={() => setDemo(true)} />;
   if (staffLogged && cloud.mustChangePassword) return <ChangePasswordScreen />;
 

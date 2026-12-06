@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { STAFF_ROLE_LABEL, changePassword, cloudConfigured, signIn, signOut, useCloud } from './cloud';
+import { STAFF_ROLE_LABEL, changePassword, cloudConfigured, requestPasswordReset, signIn, signOut, useCloud } from './cloud';
 
 const ROLE_LABEL = { staff: 'Gestore', family: 'Famiglia', other: 'Account senza permessi', local: '', loading: '' } as const;
 
@@ -44,12 +44,14 @@ export function Login({ who }: { who: 'gestore' | 'famiglia' }) {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErr(await signIn(email, password));
     setBusy(false);
   };
+  if (forgot) return <ForgotPassword initial={email.includes('@') ? email : ''} onBack={() => { setForgot(false); setErr(null); }} />;
   return (
     <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <strong>{who === 'gestore' ? 'Accesso personale' : 'Accesso famiglia'}</strong>
@@ -63,7 +65,51 @@ export function Login({ who }: { who: 'gestore' | 'famiglia' }) {
       <input className="input" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       {(err || cloud.error) && <div className="badge bad" style={{ whiteSpace: 'normal' }}>{err ?? cloud.error}</div>}
       <button className="btn primary" disabled={busy}>{busy ? 'Accesso…' : 'Accedi'}</button>
+      <button type="button" className="btn ghost" style={{ minHeight: 36, fontSize: 14 }} onClick={() => setForgot(true)}>Ho dimenticato la password?</button>
       {who === 'famiglia' && <div className="muted" style={{ fontSize: 13 }}>Senza accesso vedi solo dati di esempio: niente viene salvato.</div>}
+    </form>
+  );
+}
+
+/**
+ * "Ho dimenticato la password?": si scrive l'email e arriva un link per sceglierne una nuova.
+ * Il messaggio di conferma è uguale per tutti, così non si scopre quali email hanno un account.
+ */
+function ForgotPassword({ initial, onBack }: { initial: string; onBack: () => void }) {
+  const [email, setEmail] = useState(initial);
+  const [err, setErr] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await requestPasswordReset(email);
+    setBusy(false);
+    setErr(r);
+    if (!r) setSent(true);
+  };
+  if (sent) return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <strong>Controlla la tua email</strong>
+      <div className="badge ok" role="status" style={{ whiteSpace: 'normal' }}>
+        Se {email.trim()} corrisponde a un account, tra poco riceverai un’email con il link per scegliere una nuova password.
+      </div>
+      <div className="muted" style={{ fontSize: 14 }}>
+        Il link vale per poco tempo e una sola volta. Se non arriva entro qualche minuto, guarda nella cartella spam
+        o chiedi all’Amministratore di impostarti una password provvisoria.
+      </div>
+      <button type="button" className="btn outline" onClick={onBack}>Torna all’accesso</button>
+    </div>
+  );
+  return (
+    <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <strong>Password dimenticata</strong>
+      <div className="muted" style={{ fontSize: 14 }}>Scrivi l’email del tuo account: ti mandiamo un link per sceglierne una nuova.</div>
+      <input className="input" type="text" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="Email"
+        aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+      {err && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{err}</div>}
+      <button className="btn primary" disabled={busy}>{busy ? 'Invio…' : 'Mandami il link'}</button>
+      <button type="button" className="btn ghost" onClick={onBack}>Torna all’accesso</button>
     </form>
   );
 }

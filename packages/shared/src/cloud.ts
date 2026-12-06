@@ -59,13 +59,49 @@ export interface CloudState {
   error?: string;
   /** Avviso per la schermata di accesso, es. sessione chiusa da un altro dispositivo */
   notice?: string;
+  /** Aperto il link "reimposta password" arrivato per email: l'app mostra solo la scelta della nuova password */
+  recovery?: boolean;
 }
 
 let state: CloudState = { role: supabase ? 'loading' : 'local', kidIds: [] };
 const listeners = new Set<() => void>();
-const set = (s: CloudState) => { state = s; listeners.forEach((l) => l()); };
+const set = (s: CloudState) => { state = { ...s, recovery: recovery !== null }; listeners.forEach((l) => l()); };
 /** Avviso da mostrare alla prossima schermata di accesso (si azzera al login). */
 let loginNotice: string | undefined;
+
+/**
+ * Link "reimposta password" arrivato per email:
+ * - { tokenHash }: link nel formato del nostro modello email (?token_hash=…&type=recovery). Il codice si usa
+ *   solo quando la persona salva la nuova password, così i controlli antivirus che aprono i link non lo consumano;
+ * - { session: true }: link nel formato standard di Supabase (#access_token=…&type=recovery), sessione già aperta.
+ */
+let recovery: { tokenHash?: string; session?: boolean } | null = null;
+
+/** Legge dall'indirizzo un eventuale link di recupero password e lo toglie subito dalla barra (prima del router). */
+async function readRecoveryLink(): Promise<void> {
+  if (!supabase || typeof window === 'undefined') return;
+  const url = window.location;
+  const clean = () => window.history.replaceState(null, '', url.pathname);
+  const q = new URLSearchParams(url.search);
+  if (q.get('type') === 'recovery' && q.get('token_hash')) {
+    recovery = { tokenHash: q.get('token_hash')! };
+    clean();
+    return;
+  }
+  const h = new URLSearchParams(url.hash.replace(/^#\/?/, ''));
+  if (h.get('type') === 'recovery' && h.get('access_token') && h.get('refresh_token')) {
+    clean();
+    const { error } = await supabase.auth.setSession({ access_token: h.get('access_token')!, refresh_token: h.get('refresh_token')! });
+    if (error) loginNotice = RESET_LINK_EXPIRED;
+    else recovery = { session: true };
+    return;
+  }
+  if (h.get('error_code') === 'otp_expired' || (h.get('error') && /recovery|otp|expired/i.test(h.get('error_description') ?? ''))) {
+    loginNotice = RESET_LINK_EXPIRED;
+    clean();
+  }
+}
+const RESET_LINK_EXPIRED = 'Il link per reimpostare la password è scaduto o è già stato usato. Richiedine uno nuovo con “Ho dimenticato la password?”.';
 
 async function resolve(): Promise<void> {
   if (!supabase) return set({ role: 'local', kidIds: [] });
@@ -89,10 +125,10 @@ async function resolve(): Promise<void> {
 }
 
 if (supabase) {
-  void resolve();
+  void readRecoveryLink().then(resolve, resolve);
   // Le chiamate a Supabase dentro il callback vanno rimandate (consiglio della libreria).
   supabase.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') setTimeout(() => void resolve(), 0);
+    if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED' || event === 'PASSWORD_RECOVERY') setTimeout(() => void resolve(), 0);
   });
 }
 
@@ -212,11 +248,71 @@ export async function changePassword(password: string): Promise<string | null> {
   if (rule) return rule;
   try {
     const { error } = await supabase.auth.updateUser({ password });
-    if (error) return /different from the old/i.test(error.message) ? 'La nuova password deve essere diversa da quella provvisoria.' : italian(error.message);
+    if (error) return /different from the old/i.test(error.message) ? 'La nuova password deve essere diversa da quella di prima.' : italian(error.message);
     return null;
   } catch (e) {
     return italian(String(e));
   }
+}
+
+/**
+ * "Ho dimenticato la password?": chiede a Supabase di mandare l'email con il link per sceglierne una nuova
+ * (l'email parte dal server SMTP impostato in Supabase, es. Brevo). Il link riporta a questa stessa pagina.
+ * Per non rivelare quali email hanno un account, la risposta è sempre la stessa: null = "se esiste, ti arriva".
+ * Restituisce un errore solo se l'indirizzo non è valido, se si chiede troppe volte o se il server non risponde.
+ */
+export async function requestPasswordReset(email: string): Promise<string | null> {
+  if (!supabase) return 'Collegamento a Supabase non configurato.';
+  const addr = email.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) return 'Scrivi l’email del tuo account: il link arriva lì (il nome utente non basta).';
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(addr, { redirectTo: window.location.origin + window.location.pathname });
+    if (!error) return null;
+    if (error.status === 429 || /rate limit|too many|security purposes/i.test(error.message)) return 'Troppe richieste ravvicinate. Riprova tra qualche minuto.';
+    if (/fetch|network|failed to send request/i.test(error.message)) return italian(error.message);
+    return null; // qualsiasi altro errore: stessa risposta, per non dire se l'account esiste
+  } catch (e) {
+    return italian(String(e));
+  }
+}
+
+/**
+ * Salva la nuova password scelta dal link di recupero. Prima controlla la regola (così il link non si consuma
+ * per una password troppo corta), poi usa il codice del link, poi cambia la password.
+ */
+export async function finishPasswordReset(password: string): Promise<string | null> {
+  if (!supabase || !recovery) return 'Il link per reimpostare la password non è più valido. Richiedine uno nuovo.';
+  const rule = passwordRule(password);
+  if (rule) return rule;
+  try {
+    if (recovery.tokenHash) {
+      const { error } = await supabase.auth.verifyOtp({ token_hash: recovery.tokenHash, type: 'recovery' });
+      if (error) {
+        if (/fetch|network|failed to send request/i.test(error.message)) return italian(error.message);
+        recovery = null;
+        loginNotice = RESET_LINK_EXPIRED;
+        await resolve();
+        return RESET_LINK_EXPIRED;
+      }
+      recovery = { session: true };
+    }
+    const err = await changePassword(password);
+    if (err) return err;
+    recovery = null;
+    loginNotice = undefined;
+    await resolve();
+    return null;
+  } catch (e) {
+    return italian(String(e));
+  }
+}
+
+/** Rinuncia al recupero password: chiude l'eventuale sessione aperta dal link e torna all'accesso. */
+export async function cancelPasswordReset(): Promise<void> {
+  const hadSession = recovery?.session;
+  recovery = null;
+  if (hadSession) await signOut();
+  else await resolve();
 }
 
 /** Richiama `onChange` ogni volta che cambia una delle tabelle indicate (tempo reale, con le stesse regole RLS). */
