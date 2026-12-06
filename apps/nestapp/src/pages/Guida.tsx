@@ -1,4 +1,4 @@
-import { BOOKING_META, CHANGE_DAYS } from '@nestin/shared';
+import { BOOKING_META, useChangeDays } from '@nestin/shared';
 import { openInstallGuide, useInstall } from '../install';
 
 /**
@@ -8,6 +8,7 @@ import { openInstallGuide, useInstall } from '../install';
  */
 export function Guida({ onBack, backLabel = 'Indietro', onDemo }: { onBack: () => void; backLabel?: string; onDemo?: () => void }) {
   const inst = useInstall();
+  const [changeDays] = useChangeDays();
   return (
     <>
       <button type="button" className="back" onClick={onBack}>← {backLabel}</button>
@@ -60,7 +61,7 @@ export function Guida({ onBack, backLabel = 'Indietro', onDemo }: { onBack: () =
       </Step>
 
       <Step n={5} title="Serve cambiare?">
-        Toccate <b>Modifica</b> per scegliere un altro orario o <b>Annulla</b> per liberarlo, fino a {CHANGE_DAYS} giorni prima. Dopo, contattate la scuola.
+        Toccate <b>Modifica</b> per scegliere un altro orario o <b>Annulla</b> per liberarlo, fino a {changeDays} {changeDays === 1 ? 'giorno' : 'giorni'} prima. Dopo, contattate la scuola.
         <div className="mock row" style={{ gap: 8 }}>
           <div className="mock-btn" style={{ flex: 1 }}>Modifica</div>
           <div className="mock-btn" style={{ flex: 1 }}>Annulla</div>

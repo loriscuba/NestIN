@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   BOOKING_META, DEMO_TEACHERS, meetingsToday, SECTIONS, SECTION_IDS, groupName, showSections, loadMeTeacher, saveMeTeacher, slotOfTeacher,
-  useClasses, useCloud, useMeetings,
-  type BookingStatus, type MeetingSlot, type SectionId
+  kidsOfTeacher, slotVisibleTo, useClasses, useCloud, useMeetings,
+  type BookingStatus, type Kid, type MeetingSlot, type SectionId
 } from '@nestin/shared';
 import { useStore } from '../store';
 
@@ -12,10 +12,15 @@ import { useStore } from '../store';
  * (useMeetings), quindi una prenotazione nuova compare subito anche qui.
  * L'Insegnante vede solo i suoi colloqui (slotOfTeacher: slot creati da lei o delle sue
  * classi), l'Amministratore tutti, con un filtro per maestra.
+ *
+ * Assegnazione manuale (es. nonni o genitori senza app che telefonano): su uno slot libero
+ * "Assegna" sceglie il bambino (Insegnante: solo i suoi; Amministratore: tutti), confermato subito;
+ * su uno prenotato "Sposta" e "Libera". Passa da assign_meeting / release_meeting sul server,
+ * che controllano i permessi e avvisano la famiglia se ha NestApp.
  */
 
 type View = 'settimana' | 'mese';
-type Filter = 'prenotati' | 'attesa' | 'tutti';
+type Filter = 'prenotati' | 'attesa' | 'liberi' | 'tutti';
 
 const DAY_MS = 86400000;
 const toDate = (iso: string) => new Date(iso + 'T00:00:00Z');
@@ -43,7 +48,7 @@ export function Agenda() {
   /** Con i dati su Supabase la data vera, nella demo la data di esempio. */
   const TODAY = meetingsToday();
   const { kids, role } = useStore();
-  const { slots, setStatus } = useMeetings();
+  const { slots, setStatus, assign, release, error } = useMeetings();
   const cloud = useCloud();
   const cls = useClasses();
   const admin = role === 'segreteria';
@@ -67,6 +72,7 @@ export function Agenda() {
     if (!secs.includes(s.sec)) return false;
     const st = statusOf(s);
     if (filter === 'attesa') return st === 'attesa';
+    if (filter === 'liberi') return st === 'libero' || st === 'rifiutato';
     if (filter === 'prenotati') return st === 'attesa' || st === 'confermato';
     return true;
   }), [mine, secs, filter]);
@@ -100,6 +106,17 @@ export function Agenda() {
   const move = (n: number) => setAnchor(view === 'settimana' ? addDays(anchor, 7 * n) : addMonths(anchor, n));
   const open = slots.find((s) => s.id === openId);
   const kidName = (s: MeetingSlot) => kids.find((k) => k.id === s.booking?.kidId)?.name ?? 'Bambino';
+  /** Bambini a cui si può assegnare un colloquio: Amministratore tutti, Insegnante i suoi. */
+  const assignable = useMemo(() => {
+    if (admin) return kids;
+    const tid = loggedTeacher ?? demoMe;
+    const ids = new Set(kidsOfTeacher(cls, tid));
+    return kids.filter((k) => ids.has(k.id));
+  }, [admin, kids, cls, loggedTeacher, demoMe]);
+  const slotVisibleOrAdmin = (s: MeetingSlot, kidId: number) => {
+    const k = kids.find((x) => x.id === kidId);
+    return admin || !k || slotVisibleTo(s, k, cls);
+  };
 
   const Event = ({ s, compact }: { s: MeetingSlot; compact?: boolean }) => {
     const st = statusOf(s);
@@ -134,6 +151,7 @@ export function Agenda() {
           </select>
         </label>
       )}
+      {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{error}</div>}
       <div className="card ag-toolbar">
         <div className="row wrap between" style={{ gap: 12 }}>
           <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="Vista">
@@ -158,6 +176,7 @@ export function Agenda() {
             <select className="input" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
               <option value="prenotati">Prenotazioni</option>
               <option value="attesa">Solo da confermare</option>
+              <option value="liberi">Solo slot liberi</option>
               <option value="tutti">Anche gli slot liberi</option>
             </select>
           </label>
@@ -206,7 +225,7 @@ export function Agenda() {
       )}
 
       {inRange.length === 0 && (
-        <div className="muted">Nessun colloquio {filter === 'attesa' ? 'da confermare ' : ''}in questo periodo.</div>
+        <div className="muted">{filter === 'liberi' ? 'Nessuno slot libero in questo periodo.' : `Nessun colloquio ${filter === 'attesa' ? 'da confermare ' : ''}in questo periodo.`}</div>
       )}
 
       {open && (
@@ -232,9 +251,34 @@ export function Agenda() {
                   <button className="btn warn" onClick={() => setStatus(open.id, 'rifiutato')}>Rifiuta</button>
                 </div>
               )}
+              {open.date >= TODAY && (
+                <BookedActions
+                  key={open.id}
+                  slot={open}
+                  kidName={kidName(open)}
+                  targets={mine.filter((s) => s.id !== open.id && s.date >= TODAY && statusOf(s) !== 'attesa' && statusOf(s) !== 'confermato'
+                    && (s.teacherId ?? '') === (open.teacherId ?? '') && slotVisibleOrAdmin(s, open.booking!.kidId))}
+                  onMove={(to) => { assign(to, open.booking!.kidId, open.id); setOpenId(to); }}
+                  onRelease={() => release(open.id)}
+                />
+              )}
             </>
+          ) : open.date < TODAY ? (
+            <div className="muted">Orario passato, nessuna prenotazione.</div>
           ) : (
-            <div className="muted">Nessuna prenotazione: le famiglie possono ancora sceglierlo da NestApp.</div>
+            <>
+              <div className="muted">Nessuna prenotazione: le famiglie possono ancora sceglierlo da NestApp, oppure assegnalo tu (es. a chi ha telefonato).</div>
+              <AssignPicker
+                key={open.id}
+                slot={open}
+                kids={assignable}
+                eligible={(k) => slotVisibleTo(open, k, cls)}
+                current={(k) => slots.find((s) => s.id !== open.id && s.booking?.kidId === k.id && s.booking.status !== 'rifiutato'
+                  && s.date >= TODAY && (s.teacherId ?? '') === (open.teacherId ?? ''))}
+                where={(k) => groupName(cls, k.sec, undefined, k.id)}
+                onAssign={(kidId, fromId) => assign(open.id, kidId, fromId)}
+              />
+            </>
           )}
         </div>
       )}
@@ -258,5 +302,107 @@ export function Agenda() {
         ))}
       </div>
     </section>
+  );
+}
+
+const fmtShort = (s: MeetingSlot) => `${fmt(s.date, { weekday: 'short', day: 'numeric', month: 'short' })} ${s.time}`;
+
+/** Slot libero: cerca il bambino e assegnalo (o sposta qui il suo colloquio, se ne ha già uno con la stessa maestra). */
+function AssignPicker({ slot, kids, eligible, current, where, onAssign }: {
+  slot: MeetingSlot;
+  kids: Kid[];
+  eligible: (k: Kid) => boolean;
+  current: (k: Kid) => MeetingSlot | undefined;
+  where: (k: Kid) => string;
+  onAssign: (kidId: number, fromId?: number) => void;
+}) {
+  const [q, setQ] = useState('');
+  const [openPicker, setOpenPicker] = useState(false);
+  const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const list = useMemo(() => {
+    const words = norm(q).split(/\s+/).filter(Boolean);
+    return kids
+      .filter((k) => words.every((w) => norm(k.name).includes(w)))
+      .map((k) => ({ k, ok: eligible(k), cur: current(k) }))
+      .sort((a, b) => Number(b.ok) - Number(a.ok) || Number(!!a.cur) - Number(!!b.cur) || a.k.name.localeCompare(b.k.name, 'it'));
+  }, [q, kids, eligible, current]);
+  if (!openPicker) {
+    return (
+      <div className="row wrap" style={{ gap: 8 }}>
+        <button className="btn" onClick={() => setOpenPicker(true)}>Assegna a un bambino</button>
+      </div>
+    );
+  }
+  return (
+    <div className="stack ag-assign" style={{ gap: 8 }}>
+      <div className="row between wrap" style={{ gap: 8 }}>
+        <b>Assegna {fmtShort(slot)}</b>
+        <button className="btn ghost small" onClick={() => setOpenPicker(false)}>Annulla</button>
+      </div>
+      <input className="input" autoFocus placeholder="Cerca il bambino per nome…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cerca bambino" />
+      {kids.length === 0 && <div className="muted">Non hai bambini associati: chiedi all’Amministratore di collegarti alle tue classi.</div>}
+      {kids.length > 0 && list.length === 0 && <div className="muted">Nessun bambino con questo nome.</div>}
+      <div className="stack" style={{ gap: 6, maxHeight: 320, overflowY: 'auto' }}>
+        {list.slice(0, 30).map(({ k, ok, cur }) => (
+          <div key={k.id} className="row between wrap ag-assign-row" style={{ gap: 8 }}>
+            <span>
+              <b>{k.name}</b> <span className="small muted">· {where(k)}</span>
+              {!ok && <div className="small muted">Di solito non vede questo orario in NestApp</div>}
+              {cur && <div className="small muted">Ha già un colloquio {fmtShort(cur)}</div>}
+            </span>
+            {cur
+              ? <button className="btn outline small" onClick={() => onAssign(k.id, cur.id)}>Sposta qui</button>
+              : <button className="btn ok small" onClick={() => onAssign(k.id)}>Assegna</button>}
+          </div>
+        ))}
+        {list.length > 30 && <div className="small muted">Altri {list.length - 30}: scrivi qualche lettera del nome.</div>}
+      </div>
+      <div className="small muted">Il colloquio risulta subito confermato. Se la famiglia ha NestApp riceve un avviso.</div>
+    </div>
+  );
+}
+
+/** Slot prenotato o assegnato: sposta su un altro orario libero della stessa maestra, o libera. */
+function BookedActions({ slot, kidName, targets, onMove, onRelease }: {
+  slot: MeetingSlot;
+  kidName: string;
+  targets: MeetingSlot[];
+  onMove: (toId: number) => void;
+  onRelease: () => void;
+}) {
+  const [mode, setMode] = useState<'' | 'sposta' | 'libera'>('');
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {mode === '' && (
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className="btn outline" onClick={() => setMode('sposta')}>Sposta</button>
+          <button className="btn outline" onClick={() => setMode('libera')}>Libera</button>
+        </div>
+      )}
+      {mode === 'libera' && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div>Liberare {fmtShort(slot)}? L’orario torna disponibile e la famiglia di <b>{kidName}</b> riceve un avviso se ha NestApp.</div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn warn" onClick={() => { onRelease(); setMode(''); }}>Sì, libera</button>
+            <button className="btn ghost" onClick={() => setMode('')}>No</button>
+          </div>
+        </div>
+      )}
+      {mode === 'sposta' && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="row between wrap" style={{ gap: 8 }}>
+            <b>Sposta il colloquio di {kidName}</b>
+            <button className="btn ghost small" onClick={() => setMode('')}>Annulla</button>
+          </div>
+          {targets.length === 0 && <div className="muted">Nessun altro orario libero di questa maestra. Creane di nuovi in Colloqui.</div>}
+          <div className="row wrap" style={{ gap: 6, maxHeight: 260, overflowY: 'auto' }}>
+            {targets.map((t) => (
+              <button key={t.id} className="btn outline small" onClick={() => onMove(t.id)}>{fmtShort(t)}</button>
+            ))}
+          </div>
+          <div className="small muted">Il nuovo orario risulta confermato. Se la famiglia ha NestApp riceve un avviso.</div>
+        </div>
+      )}
+    </div>
   );
 }

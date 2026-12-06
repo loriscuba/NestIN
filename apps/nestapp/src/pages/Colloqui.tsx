@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BOOKING_META, CHANGE_DAYS, canChange, fmtDate, isFree, meetingsToday, slotVisibleTo, useClasses, useCloud, useMeetings, usePref } from '@nestin/shared';
+import { BOOKING_META, canBook, canChange, fmtDate, isFree, meetingsToday, slotVisibleTo, useClasses, useCloud, useChangeDays, useMeetings, usePref } from '@nestin/shared';
 import { InstallCard } from '../InstallGuide';
 import { useStore } from '../store';
 import { notifyWanted, openNotifyPrompt } from '../NotifyPrompt';
@@ -15,6 +15,7 @@ export function Colloqui() {
   const cloud = useCloud();
   const { slots, book, cancel, error } = useMeetings();
   const cls = useClasses();
+  const [changeDays] = useChangeDays();
   const [installLater, setInstallLater] = usePref<number>('installaPiuTardi', 0);
   const [moving, setMoving] = useState<number | null>(null);
   const [note, setNote] = useState('');
@@ -22,7 +23,7 @@ export function Colloqui() {
   const logged = cloud.role === 'family';
   const mine = slots.find((s) => s.booking?.kidId === child.id && s.booking.status !== 'rifiutato' && s.date >= today);
   const refused = slots.filter((s) => s.booking?.kidId === child.id && s.booking.status === 'rifiutato' && s.date >= today);
-  const free = slots.filter((s) => slotVisibleTo(s, child, cls) && isFree(s) && canChange(s) && s.date > today);
+  const free = slots.filter((s) => slotVisibleTo(s, child, cls) && isFree(s) && canBook(s) && s.date > today);
   const showFree = !mine || moving !== null;
   const teachers = [...new Set(free.map((s) => s.teacherName).filter(Boolean))];
 
@@ -38,7 +39,7 @@ export function Colloqui() {
       <h2 style={{ fontSize: 22 }}>Colloqui con la maestra</h2>
       <div className="small muted">
         {teachers.length === 1 ? `Orari di ${teachers[0]}. ` : ''}
-        Prenotate un orario: la maestra conferma la richiesta. Potete modificare o annullare fino a {CHANGE_DAYS} giorni prima.{' '}
+        Prenotate un orario: la maestra conferma la richiesta. Potete modificare o annullare fino a {changeDays} {changeDays === 1 ? 'giorno' : 'giorni'} prima.{' '}
         <Link to="/guida" style={{ color: 'var(--navy)', fontWeight: 700 }}>Come funziona?</Link>
       </div>
       {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{error}</div>}
@@ -61,13 +62,13 @@ export function Colloqui() {
           {mine.teacherName && <div className="small muted">Con {mine.teacherName}</div>}
           <span className={`badge ${BOOKING_META[mine.booking!.status].cls}`} style={{ alignSelf: 'start' }}>{BOOKING_META[mine.booking!.status].label}</span>
           {mine.booking!.status === 'attesa' && <div className="small muted">Vi avvisiamo appena la maestra conferma.</div>}
-          {canChange(mine) ? (
+          {canChange(mine, changeDays) ? (
             <div className="row" style={{ gap: 8 }}>
               <button className="pbtn outline" onClick={() => setMoving(moving ? null : mine.id)}>{moving ? 'Lascia così' : 'Modifica'}</button>
               <button className="pbtn outline" onClick={() => { cancel(mine.id); setMoving(null); }}>Annulla</button>
             </div>
           ) : (
-            <div className="small muted">Mancano meno di {CHANGE_DAYS} giorni: per cambiare contattate la scuola.</div>
+            <div className="small muted">Mancano meno di {changeDays} {changeDays === 1 ? 'giorno' : 'giorni'}: per cambiare o annullare contattate la scuola.</div>
           )}
         </div>
       )}
