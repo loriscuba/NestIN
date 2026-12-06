@@ -7,7 +7,7 @@ export * from './billing';
 export * from './invoices';
 export * from './school';
 export * from './cloud';
-export { CloudAccount } from './CloudAccount';
+export { Avatar, CloudAccount } from './CloudAccount';
 export * from './classes';
 export { LoginScreen, ChangePasswordScreen, ResetPasswordScreen, isDemoMode, leaveDemoMode } from './LoginScreen';
 export * from './prefs';
