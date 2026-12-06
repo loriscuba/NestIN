@@ -17,6 +17,8 @@ export const NESTAPP_SECTIONS = [
   { key: 'rette', label: 'Rette', module: 'rette', why: 'Rette, fatture in PDF e stato dei pagamenti.' }
 ] as const;
 export type NestAppSectionKey = (typeof NESTAPP_SECTIONS)[number]['key'];
+/** Chiave in app_modules dell'interruttore del superuser per una sezione di NestApp (es. app_oggi). */
+export const nestappModuleKey = (key: string): string => `app_${key}`;
 
 /** Nella demo senza server NestApp mostra solo Colloqui, come la configurazione di partenza. */
 export const DEMO_NESTAPP_VISIBLE: Record<string, boolean> = { colloqui: true, oggi: false, menu: false, avvisi: false, rette: false };
