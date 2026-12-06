@@ -223,3 +223,12 @@
 .qr { width: 200px; max-width: 70%; align-self: center; background: #fff; padding: 6px; border-radius: 12px; border: 1px solid var(--line); }
 .qr svg { display: block; width: 100%; height: auto; }
 .other-guides { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* Prestazioni una tantum e pagamenti in tranche (Fatturazione) */
+.btn.sm { min-height: 36px; padding: 0 14px; font-size: 14px; }
+.btn.ghost.sm { padding: 0 6px; }
+.extra-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: var(--line-soft); }
+.extra-form { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 16px; box-shadow: inset 0 0 0 2px var(--line-soft); }
+.flagchk.small { min-height: 44px; font-size: 14px; }
+.course-form label.flagchk { flex-direction: row; justify-content: flex-start; text-align: left; }
+.chip.on .muted { color: inherit; opacity: 0.75; }

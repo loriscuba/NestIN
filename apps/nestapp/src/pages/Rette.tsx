@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSchoolBilling, cap, eur2, invoiceDeadline, itDate, realToday, type Invoice, type PaymentNotice, type SchoolBilling } from '@nestin/shared';
+import { useSchoolBilling, cap, invoiceTitle, eur2, invoiceDeadline, itDate, realToday, type Invoice, type PaymentNotice, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 
 /** jsPDF si carica solo quando il genitore scarica un documento. */
@@ -12,7 +12,7 @@ async function downloadNotice(n: PaymentNotice, school: SchoolBilling) {
   p.download(p.noticesPdf([n], school), `${p.noticeFileBase(n)}.pdf`);
 }
 
-const mese = (label: string) => label.split(' ')[0];
+const mese = (label: string) => label.split(' – ').map((p) => p.split(' ')[0]).join('-');
 
 /** Rette: avviso di pagamento da pagare (non è una fattura) e fatture emesse dopo il pagamento. */
 export function Rette() {
@@ -65,7 +65,7 @@ export function Rette() {
             <div className="big" style={{ fontSize: 40 }}>{eur2(n.total)}</div>
             <div className="muted small">
               Scadenza {itDate(n.due)}
-              {n.lines.length > 1 ? ` · ${n.lines.map((l) => (l.kind === 'retta' ? 'retta' : l.kind === 'bollo' ? 'bollo' : l.desc.split(' – ')[0])).join(' + ')}` : ''}
+              {n.lines.length > 1 ? ` · ${n.lines.map((l) => (l.kind === 'retta' ? 'retta' : l.kind === 'bollo' ? 'bollo' : l.label ?? l.desc.split(' – ')[0])).join(' + ')}` : ''}
             </div>
             <div style={{ background: 'var(--line-soft)', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <span className="small"><b>Pagamento con bonifico</b> a {school.ragioneSociale}</span>
@@ -107,7 +107,7 @@ export function Rette() {
           return (
             <div key={inv.number} className={`inv-row${isNew ? ' inv-new' : ''}`}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <b>{cap(mese(inv.monthLabel))} {inv.monthLabel.split(' ')[1]}</b>
+                <b>{invoiceTitle(inv)}</b>
                 <span className="muted small">n. {inv.number} · {eur2(inv.total)}</span>
                 <span>
                   {isNew ? <span className="badge warn">Nuova</span> : inv.paidOn ? <span className="badge ok">Pagata</span> : null}

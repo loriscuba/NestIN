@@ -5,6 +5,7 @@ import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
 import { retteMonth } from './Rette';
 import { Modal } from '../Modal';
+import { VociManuali } from './PrestazioniUnaTantum';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
@@ -142,6 +143,7 @@ export function Bambini() {
                 </div>
               </div>
             )}
+            {can('fatturazione') && <VociManuali kidId={sel.id} />}
             <FamilyCode kidId={sel.id} kidName={sel.name} contatto={sel.contatto} />
             {can('rette') && (
               <div>

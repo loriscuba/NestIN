@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { subscribeTables, supabase, useCloud } from './cloud';
 import { INITIAL_COURSES, INITIAL_ENROLLMENTS, INITIAL_KIDS, INITIAL_PAY, INITIAL_PAYERS, SCHOOL_BILLING_DEFAULT } from './data';
-import { buildLines, invoiceNumber, monthOf, type Invoice, type InvoiceLine } from './billing';
-import type { Course, Kid, Payer, SchoolBilling, SectionId } from './types';
+import { buildLines, invoiceNumber, monthOf, monthsToBill, periodLabel, type Invoice, type InvoiceLine } from './billing';
+import type { BillingExtra, Course, Kid, MonthRange, Payer, SchoolBilling, SectionId } from './types';
 
 /**
  * Avvisi di pagamento. P.E. Savona SRL emette la fattura solo dopo l'incasso:
@@ -45,22 +45,39 @@ export const noticeKey = (monthKey: string, kidId: number): string => `${monthKe
 
 /** Causale del bonifico, es. "Corso Pingu's, saldo mese di novembre – Sofia Ricci". */
 export function causaleOf(lines: InvoiceLine[], monthLabel: string, kidName: string): string {
-  const mese = monthLabel.split(' ')[0];
-  const corsi = lines.filter((l) => l.kind === 'corso').map((l) => l.desc.split(' – ')[0]);
+  // "ottobre 2026 – gennaio 2027" (tranche) → "ottobre-gennaio"
+  const mese = monthLabel.split(' – ').map((p) => p.split(' ')[0]).join('-');
+  const corsi = lines.filter((l) => l.kind === 'corso').map((l) => l.label ?? l.desc.split(' – ')[0]);
+  const extra = lines.filter((l) => l.kind === 'extra').map((l) => l.label ?? l.desc);
   const retta = lines.find((l) => l.kind === 'retta');
+  if (!retta && !corsi.length && extra.length) return `${extra.join(', ')} – ${kidName}`;
   const what = retta
     ? `Retta${corsi.length ? ` e ${corsi.length === 1 ? corsi[0] : 'corsi'}` : ''}`
     : corsi.length === 1 ? corsi[0] : corsi.length ? 'Corsi' : 'Retta';
-  return `${what}, saldo mese di ${mese} – ${kidName}`;
+  return `${what}${extra.length ? ` + ${extra.join(', ')}` : ''}, saldo ${mese.includes('-') ? 'mesi' : 'mese'} di ${mese} – ${kidName}`;
+}
+
+export interface NoticeOptions {
+  /** Prestazioni una tantum e voci manuali: entrano quelle del mese assegnate al bambino */
+  extras?: BillingExtra[];
+  /** Tranche di pagamento del bambino (una fattura per più mesi) */
+  ranges?: MonthRange[];
+}
+
+/** Righe del mese per un bambino: retta e corsi (di tutti i mesi della tranche, o nessuno se già pagati) + prestazioni una tantum. */
+export function billLines(monthKey: string, kid: Kid, courseIds: number[], courses: Course[], school: SchoolBilling, opts: NoticeOptions = {}) {
+  const months = monthsToBill(monthKey, opts.ranges);
+  const mine = (opts.extras ?? []).filter((x) => x.monthKey === monthKey && x.kidIds.includes(kid.id));
+  return { ...buildLines(kid, courseIds, courses, school, months, mine), monthLabel: periodLabel(months.length ? months : [monthKey]) };
 }
 
 /** Avviso del mese per un bambino: stesse righe e regole (bollo, esenzione) della fattura. */
-export function buildNotice(monthKey: string, kid: Kid, courseIds: number[], courses: Course[], payer: Payer, school: SchoolBilling, sentAt: string): PaymentNotice {
+export function buildNotice(monthKey: string, kid: Kid, courseIds: number[], courses: Course[], payer: Payer, school: SchoolBilling, sentAt: string, opts: NoticeOptions = {}): PaymentNotice {
   const m = monthOf(monthKey);
-  const { lines, esente, bollo, total } = buildLines(kid, courseIds, courses, school, m.label);
+  const { lines, esente, bollo, total, monthLabel } = billLines(monthKey, kid, courseIds, courses, school, opts);
   return {
-    monthKey, monthLabel: m.label, kidId: kid.id, kidName: kid.name, sec: kid.sec, payer, lines, esente, bollo, total,
-    due: `${m.key}-${String(school.dueDay).padStart(2, '0')}`, causale: causaleOf(lines, m.label, kid.name),
+    monthKey, monthLabel, kidId: kid.id, kidName: kid.name, sec: kid.sec, payer, lines, esente, bollo, total,
+    due: `${m.key}-${String(school.dueDay).padStart(2, '0')}`, causale: causaleOf(lines, monthLabel, kid.name),
     status: 'sent', sentAt
   };
 }

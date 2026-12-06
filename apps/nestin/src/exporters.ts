@@ -157,7 +157,7 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
           <ImportoBollo>${d2(inv.bollo)}</ImportoBollo>
         </DatiBollo>` : ''}
         <ImportoTotaleDocumento>${d2(inv.total)}</ImportoTotaleDocumento>
-        <Causale>${x(`Retta e corsi ${inv.monthLabel} – ${inv.kidName}`)}</Causale>
+        <Causale>${x(`${inv.lines.some((l) => l.kind === 'retta' || l.kind === 'corso') ? `Retta e corsi ${inv.monthLabel}` : inv.lines.filter((l) => l.kind === 'extra').map((l) => l.label ?? l.desc).join(', ')} – ${inv.kidName}`.slice(0, 200))}</Causale>
       </DatiGeneraliDocumento>
     </DatiGenerali>
     <DatiBeniServizi>${righe}${riepilogo}

@@ -10,6 +10,8 @@ import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 import { usePerms, type SectionKey } from './permissions';
 import { opsWrite, useOpsCloud, type NoticeAsk, type OpsData } from './opsSync';
+import { useBillingExtras, type ExtraDraft } from './extrasSync';
+import { billLines as billLinesOf, type BillingExtra, type MonthRange } from '@nestin/shared';
 
 export type Role = 'segreteria' | 'maestra';
 
@@ -72,6 +74,15 @@ interface Store {
   /** Fatture del mese emesse oggi che sono le ultime numerate: si possono annullare */
   cancelableInvoices: (monthKey: string) => Invoice[];
   cancelInvoices: (monthKey: string) => Promise<string | null>;
+  /** Righe dell'avviso/fattura del mese per un bambino (retta e corsi, tranche, prestazioni una tantum) */
+  billLines: (monthKey: string, kidId: number) => ReturnType<typeof billLinesOf>;
+  /** Prestazioni una tantum (gruppo) e voci manuali (un bambino), negli avvisi e nelle fatture del mese di competenza */
+  extras: BillingExtra[];
+  saveExtra: (d: ExtraDraft) => Promise<number | null>;
+  removeExtra: (id: number) => Promise<void>;
+  /** Pagamenti in tranche: mesi pagati insieme con un solo avviso e una sola fattura, per bambino */
+  plans: Record<number, MonthRange[]>;
+  setPlan: (kidId: number, ranges: MonthRange[]) => Promise<void>;
   /** Crea famiglia, bambino e prestazioni da una fattura XML del gestionale (salvati su Supabase) */
   importInvoice: (data: ImportedInvoice) => Promise<{ kid: Kid; courses: Course[]; existing: boolean }>;
   importedKidIds: number[];
@@ -118,6 +129,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
   const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices(billing);
   /** Avvisi di pagamento: li legge chi ha Fatturazione, Rette o Bambini (stesse regole RLS). */
+  const { extras, plans, saveExtra, removeExtra, setPlan, error: extrasError } = useBillingExtras(billing);
   const pn = usePaymentNotices(cloud.role === 'staff' && (can('fatturazione') || can('rette') || can('bambini')));
   const [catError, setCatError] = useState<string | null>(null);
   const [opsError, setOpsError] = useState<string | null>(null);
@@ -261,7 +273,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       createNotices: async (monthKey, kidIds) => {
         const sentAt = new Date().toISOString();
         const list = kids.filter((k) => kidIds.includes(k.id) && stateOf(monthKey, k.id) === 'todo')
-          .map((k) => buildNotice(monthKey, k, enrollments[k.id] ?? [], courses, payers[k.id], school, sentAt))
+          .map((k) => buildNotice(monthKey, k, enrollments[k.id] ?? [], courses, payers[k.id], school, sentAt, { extras, ranges: plans[k.id] }))
           .filter((n) => n.total > 0);
         return pn.create(list);
       },
@@ -296,6 +308,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return next;
         });
       },
+      billLines: (monthKey, kidId) => {
+        const k = kids.find((x) => x.id === kidId);
+        return k ? billLinesOf(monthKey, k, enrollments[kidId] ?? [], courses, school, { extras, ranges: plans[kidId] })
+          : { lines: [], esente: 0, bollo: 0, total: 0, monthLabel: monthKey };
+      },
+      extras, saveExtra, removeExtra, plans, setPlan,
       importedKidIds: kids.filter((k) => k.importato).map((k) => k.id),
       importInvoice: async (data) => {
         const norm = (s: string) => s.trim().toLowerCase();
@@ -372,9 +390,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await reloadCatalog();
         return null;
       },
-      syncError: invError ?? pn.syncError ?? catError ?? opsError
+      syncError: invError ?? extrasError ?? pn.syncError ?? catError ?? opsError
     }),
-    [role, canRole, kids, kidsView, att, live, pay, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, pn.notices, pn.syncError, catError, opsError, cloudAdmin, cloud.role]
+    [role, canRole, kids, kidsView, att, live, pay, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, pn.notices, pn.syncError, catError, opsError, cloudAdmin, cloud.role, extras, plans, extrasError]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

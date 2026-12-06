@@ -123,4 +123,34 @@ export interface SchoolBilling {
   firstNumber: number;
   /** Sezionale scritto dopo il numero, es. "/00" → 1226/00 */
   numSuffix: string;
+  /** Testo della riga retta in fattura: {mese}, {anno}, {sezione} */
+  rettaText?: string;
+  /** Testo della riga di ogni corso in fattura: {nome}, {mese}, {anno} */
+  courseText?: string;
 }
+
+/**
+ * Prestazione una tantum (es. "Esame Cambridge Starter 16 gennaio"): fatturata una volta sola,
+ * nel mese di competenza, ai bambini assegnati. `singola` = voce manuale di un solo bambino
+ * (centro estivo, iscrizione, acconto…).
+ */
+export interface BillingExtra {
+  id: number;
+  kind: 'gruppo' | 'singola';
+  name: string;
+  /** Testo in fattura (vuoto = il nome) */
+  descr: string;
+  amount: number;
+  /** Mese di competenza, AAAA-MM: la voce entra nelle fatture di quel mese */
+  monthKey: string;
+  /** Data della prestazione (AAAA-MM-GG), facoltativa */
+  date?: string;
+  /** In una fattura a parte invece che nella fattura del mese */
+  separate: boolean;
+  kidIds: number[];
+  /** Duplicata da un'altra prestazione (es. quella dell'anno prima) */
+  copiedFrom?: number;
+}
+
+/** Mesi pagati insieme in una sola fattura (es. prima tranche settembre–gennaio), AAAA-MM. */
+export interface MonthRange { from: string; to: string }

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
+import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
 import { parseFatturaXml } from '../importXml';
 import {
-  BILL_STATE_META, DEFAULT_MONTH, SCHOOL_MONTHS, buildLines, cap, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
+  BILL_STATE_META, BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
   type BillState, type Invoice, type InvoiceLine, type PaymentNotice
 } from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
@@ -21,7 +22,7 @@ interface Row { kidId: number; name: string; sec: string; lines: InvoiceLine[]; 
 export function Fatturazione() {
   const {
     kids, courses, enrollments, school, setSchool, invoices, payNotices, billState, createNotices, setNoticesPaid, removeNotices,
-    issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices
+    issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices, billLines, extras, plans
   } = useStore();
   const today = realToday();
   const [monthKey, setMonthKey] = useState(() => SCHOOL_MONTHS.filter((m) => m.key <= today.slice(0, 7)).pop()?.key ?? DEFAULT_MONTH);
@@ -48,13 +49,14 @@ export function Fatturazione() {
       const state = billState(monthKey, k.id);
       if (inv) return { kidId: k.id, name: k.name, sec: k.sec, lines: inv.lines, total: inv.total, state, notice, inv };
       if (notice) return { kidId: k.id, name: k.name, sec: k.sec, lines: notice.lines, total: notice.total, state, notice };
-      const b = buildLines(k, enrollments[k.id] ?? [], courses, school, month.label);
+      const b = billLines(monthKey, k.id);
       return { kidId: k.id, name: k.name, sec: k.sec, lines: b.lines, total: b.total, state };
     });
     // Fatture di bambini non più in elenco: restano visibili.
     for (const inv of issued) if (!out.some((r) => r.kidId === inv.kidId)) out.push({ kidId: inv.kidId, name: inv.kidName, sec: inv.sec, lines: inv.lines, total: inv.total, state: 'invoiced', inv });
     return out;
-  }, [kids, issued, payNotices, monthKey, enrollments, courses, school, month.label, billState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kids, issued, payNotices, monthKey, enrollments, courses, school, month.label, billState, extras, plans]);
 
   const of = (st: BillState) => rows.filter((r) => r.state === st && r.total > 0);
   const todo = of('todo'), sent = of('sent'), paid = of('paid'), done = of('invoiced');
@@ -92,7 +94,7 @@ export function Fatturazione() {
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
             Mese
             <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => { setMonthKey(e.target.value); setSel([]); setMsg(null); setExportDate('tutte'); }}>
-              {SCHOOL_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key]?.length ? ` · ${invoices[m.key].length} fatture` : ''}</option>)}
+              {BILLING_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key]?.length ? ` · ${invoices[m.key].length} fatture` : ''}</option>)}
             </select>
           </label>
           <span className="muted small">1. Avviso di pagamento → 2. Pagato → 3. Fattura, entro il venerdì della settimana del pagamento.</span>
@@ -212,7 +214,7 @@ export function Fatturazione() {
                 <b>Famiglia {lastName(r.name)}</b>
                 <span className="muted small">{r.name} · {SECTIONS[r.sec as keyof typeof SECTIONS]?.name ?? r.sec}{r.inv ? ` · n. ${r.inv.number} del ${itDate(r.inv.date)}` : ''}</span>
               </span>
-              <span className="small">{r.lines.length ? r.lines.map((l) => (l.kind === 'retta' ? 'Retta' : l.kind === 'bollo' ? 'Bollo' : l.desc.split(' – ')[0])).join(', ') : <span className="muted">Niente da pagare</span>}</span>
+              <span className="small">{r.lines.length ? r.lines.map((l) => (l.kind === 'retta' ? 'Retta' : l.kind === 'bollo' ? 'Bollo' : l.label ?? l.desc.split(' – ')[0])).join(', ') : <span className="muted">Niente da pagare</span>}</span>
               <b>{eur2(r.total)}</b>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
                 {r.total > 0 || r.state !== 'todo' ? <span className={`badge ${late ? 'bad' : BILL_STATE_META[r.state].cls}`}>{late ? 'Avviso scaduto' : BILL_STATE_META[r.state].label}</span> : null}
@@ -304,6 +306,9 @@ export function Fatturazione() {
         </div>
       )}
 
+      <PrestazioniUnaTantum />
+      <PagamentiInTranche />
+
       <div className="card" id="dati-fattura">
         <div className="row between wrap">
           <div>
@@ -326,7 +331,7 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
   const field = (key: keyof SchoolBilling, label: string) => (
     <label key={key}>
       <span className="label">{label}</span>
-      <input className="input" value={String(value[key])} onChange={(e) => onChange({ ...value, [key]: key === 'dueDay' ? Math.min(28, Math.max(1, Number(e.target.value) || 1)) : key === 'firstNumber' ? Math.max(1, Math.floor(Number(e.target.value)) || 1) : e.target.value })} />
+      <input className="input" value={String(value[key] ?? '')} onChange={(e) => onChange({ ...value, [key]: key === 'dueDay' ? Math.min(28, Math.max(1, Number(e.target.value) || 1)) : key === 'firstNumber' ? Math.max(1, Math.floor(Number(e.target.value)) || 1) : e.target.value })} />
     </label>
   );
   return (
@@ -346,6 +351,19 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
       <div className="muted small" style={{ gridColumn: '1 / -1' }}>
         Esempio: {value.firstNumber}{value.numSuffix}. Nell'XML va solo il numero ({value.firstNumber}): il sezionale lo aggiunge il portale quando scegli Sezionale all'import. Se nello stesso sezionale del gestionale emetti anche altre fatture, metti qui il numero successivo all'ultima emessa
         (es. dopo la 1225/00 scrivi 1226), oppure usa un sezionale dedicato alle rette. NestIN continua sempre dall'ultimo numero che ha già usato.
+      </div>
+      <label style={{ gridColumn: '1 / -1' }}>
+        <span className="label">Testo della retta in fattura</span>
+        <input className="input" value={value.rettaText ?? DEFAULT_RETTA_TEXT} placeholder={DEFAULT_RETTA_TEXT} onChange={(e) => onChange({ ...value, rettaText: e.target.value })} />
+      </label>
+      <label style={{ gridColumn: '1 / -1' }}>
+        <span className="label">Testo di ogni corso in fattura</span>
+        <input className="input" value={value.courseText ?? DEFAULT_COURSE_TEXT} placeholder={DEFAULT_COURSE_TEXT} onChange={(e) => onChange({ ...value, courseText: e.target.value })} />
+      </label>
+      <div className="muted small" style={{ gridColumn: '1 / -1' }}>
+        Puoi usare {'{nome}'} (nome del corso), {'{mese}'}, {'{anno}'} e {'{sezione}'}. Con novembre:
+        “{fillText(value.courseText || DEFAULT_COURSE_TEXT, ['2026-11'], { nome: "Corso Pingu's" })}”, “{fillText(value.rettaText || DEFAULT_RETTA_TEXT, ['2026-11'], { sezione: 'Farm' })}”.
+        Per “Corso Pingu's, saldo mese di novembre” scrivi: {'{nome}'}, saldo mese di {'{mese}'}. Valgono per gli avvisi e le fatture ancora da fare.
       </div>
       <label className="flagchk" style={{ alignSelf: 'end' }}>
         <input type="checkbox" checked={value.bolloToFamily} onChange={(e) => onChange({ ...value, bolloToFamily: e.target.checked })} />
