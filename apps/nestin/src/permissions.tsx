@@ -8,11 +8,12 @@ import type { Role } from './store';
  * - Permessi: l'Amministratore sceglie quali sezioni vede ciascun ruolo (pagina Permessi).
  *   Salvati su Supabase (tabella role_permissions) e applicati anche nel database (regole RLS
  *   con private.can): nascondere il menu non basta.
- * - Moduli: solo il superuser li accende o spegne (pagina Moduli, tabella app_modules).
- *   Un modulo spento sparisce per tutti, Amministratori compresi.
- * - Sezioni: l'Amministratore mostra o nasconde le sezioni per TUTTI i ruoli, in NestIN e in NestApp
- *   (pagina Sezioni, tabella section_visibility). Nascosta = niente menu, niente indirizzo, niente dati.
- * - Utenti, Permessi e Sezioni sono sempre e solo dell'Amministratore; Moduli solo del superuser.
+ * - Moduli (un'unica pagina, prima divisa in Sezioni e Moduli):
+ *   - l'Amministratore mostra o nasconde ogni parte per TUTTI i ruoli, in NestIN e in NestApp
+ *     (tabella section_visibility). Nascosta = niente menu, niente indirizzo, niente dati.
+ *   - il superuser in più accende o spegne i moduli (tabella app_modules): spento = sparisce per tutti,
+ *     Amministratori compresi, e solo il superuser può riaccenderlo.
+ * - Utenti, Permessi e Moduli sono sempre e solo dell'Amministratore.
  *
  * Internamente 'segreteria' = Amministratore e 'maestra' = Insegnante.
  */
@@ -22,7 +23,7 @@ export const DB_ROLE: Record<Role, 'admin' | 'teacher'> = { segreteria: 'admin',
 
 export type SectionKey =
   | 'panoramica' | 'presenze' | 'diario' | 'bambini' | 'comunicazioni' | 'agenda' | 'colloqui' | 'pasti'
-  | 'rette' | 'corsi' | 'fatturazione' | 'economico' | 'classi' | 'impostazioni' | 'utenti' | 'permessi' | 'sezioni' | 'moduli';
+  | 'rette' | 'corsi' | 'fatturazione' | 'economico' | 'classi' | 'impostazioni' | 'utenti' | 'permessi' | 'moduli';
 
 export interface Section {
   key: SectionKey;
@@ -32,7 +33,7 @@ export interface Section {
   /** Ruoli che la vedono finché l'Amministratore non cambia i permessi */
   roles: Role[];
   why: string;
-  /** Non configurabile: Utenti e Permessi sempre all'Amministratore, Moduli al superuser */
+  /** Non configurabile: Utenti, Permessi e Moduli sempre all'Amministratore */
   locked?: 'admin' | 'superuser';
   /** Si può spegnere come modulo (le sezioni di base restano sempre accese) */
   module?: boolean;
@@ -56,9 +57,8 @@ export const SECTIONS_MAP: Section[] = [
   { key: 'classi', path: '/classi', label: 'Classi', title: 'Classi e maestre', roles: ADMIN, module: true, why: 'Composizione delle classi e maestre associate.' },
   { key: 'impostazioni', path: '/impostazioni', label: 'Impostazioni', title: 'Impostazioni', roles: ADMIN, module: true, why: 'Regole generali della scuola, es. maestre per classe o per bambino.' },
   { key: 'utenti', path: '/utenti', label: 'Utenti', title: 'Utenti e ruoli', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore crea, modifica e disattiva gli account.' },
-  { key: 'sezioni', path: '/sezioni', label: 'Sezioni', title: 'Sezioni visibili', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore mostra o nasconde le sezioni, per tutti, nel gestionale e nell’app famiglie.' },
   { key: 'permessi', path: '/permessi', label: 'Permessi', title: 'Permessi per ruolo', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore sceglie quali sezioni vede ciascun ruolo.' },
-  { key: 'moduli', path: '/moduli', label: 'Moduli', title: 'Moduli dell’applicazione', roles: [], locked: 'superuser', why: 'Solo il superuser accende o spegne i moduli, per tutti.' }
+  { key: 'moduli', path: '/moduli', label: 'Moduli', title: 'Moduli dell’applicazione', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore mostra o nasconde i moduli, per tutti, nel gestionale e nell’app famiglie; il superuser può anche spegnerli del tutto.' }
 ];
 
 export const CONFIGURABLE = SECTIONS_MAP.filter((s) => !s.locked);

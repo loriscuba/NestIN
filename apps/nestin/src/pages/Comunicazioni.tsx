@@ -38,7 +38,7 @@ export function Comunicazioni() {
       {live && !familiesSee && (
         <div className="card sun" style={{ gap: 8 }}>
           <strong>Le famiglie non vedono ancora le comunicazioni</strong>
-          <div className="muted">In NestApp la sezione Avvisi è nascosta. Le comunicazioni restano salvate e compaiono ai genitori appena la rendi visibile.</div>
+          <div className="muted">In NestApp la sezione Avvisi è nascosta. Le comunicazioni restano salvate e compaiono ai genitori appena la rendi visibile (anche dalla pagina Moduli).</div>
           {role === 'segreteria' && (
             <button className="btn outline" style={{ alignSelf: 'flex-start' }}
               onClick={async () => setVisErr(await setVisible('nestapp', 'avvisi', true))}>Mostra Avvisi in NestApp</button>

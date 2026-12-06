@@ -14,7 +14,7 @@ import { NotifyPrompt } from './NotifyPrompt';
 import { syncPush } from './push';
 
 /**
- * Sezioni dell'app genitori. Quali si vedono lo decide l'Amministratore in NestIN (pagina Sezioni,
+ * Sezioni dell'app genitori. Quali si vedono lo decide l'Amministratore in NestIN (pagina Moduli,
  * tabella section_visibility su Supabase); il database applica la stessa scelta ai dati.
  * Alla partenza è visibile solo "Colloqui".
  */
