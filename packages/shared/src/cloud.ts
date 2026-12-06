@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import { useSyncExternalStore } from 'react';
 
 /**
@@ -57,18 +57,23 @@ export interface CloudState {
   kidIds: number[];
   /** Messaggio se Supabase non risponde: si resta sui dati di esempio */
   error?: string;
+  /** Avviso per la schermata di accesso, es. sessione chiusa da un altro dispositivo */
+  notice?: string;
 }
 
 let state: CloudState = { role: supabase ? 'loading' : 'local', kidIds: [] };
 const listeners = new Set<() => void>();
 const set = (s: CloudState) => { state = s; listeners.forEach((l) => l()); };
+/** Avviso da mostrare alla prossima schermata di accesso (si azzera al login). */
+let loginNotice: string | undefined;
 
 async function resolve(): Promise<void> {
   if (!supabase) return set({ role: 'local', kidIds: [] });
   try {
     const { data: { session } } = await supabase.auth.getSession();
     const user = session?.user;
-    if (!user) return set({ role: 'local', kidIds: [] });
+    if (!user) return set({ role: 'local', kidIds: [], notice: loginNotice });
+    loginNotice = undefined;
     const base = { userId: user.id, email: user.email ?? undefined };
     const staff = await supabase.from('staff').select('role, active, name, is_superuser, must_change_password').eq('user_id', user.id).maybeSingle();
     if (staff.error) throw staff.error;
@@ -114,19 +119,45 @@ export type StaffAction =
  * chi chiama sia un Amministratore attivo e usa la chiave di servizio (mai nel browser).
  */
 export async function staffAdmin(req: StaffAction): Promise<{ users?: StaffUser[]; password?: string; error?: string }> {
-  if (!supabase) return { error: 'Collegamento a Supabase non configurato.' };
+  return invokeAuthed('admin-users', req);
+}
+
+const SESSION_EXPIRED = 'La sessione è scaduta: accedi di nuovo.';
+
+/**
+ * Chiama una funzione del server col login attuale.
+ * Se il server risponde 401 la sessione non esiste più (es. "Esci" da un'altra scheda o da un altro
+ * dispositivo, o login scaduto): si prova a rinnovarla una volta e si ripete la chiamata; se non si
+ * può, si chiude il login su questo dispositivo e si torna alla schermata di accesso con un avviso.
+ */
+async function invokeAuthed<T extends { error?: string }>(name: string, body: object): Promise<T> {
+  if (!supabase) return { error: 'Collegamento a Supabase non configurato.' } as T;
+  const sb = supabase;
+  const call = () => sb.functions.invoke(name, { body: body as Record<string, unknown> });
+  const unauthorized = (e: unknown) => (e as { context?: Response } | null)?.context?.status === 401;
   try {
-    const { data, error } = await supabase.functions.invoke('admin-users', { body: req });
-    if (error) {
-      // Il messaggio in italiano della funzione è nel corpo della risposta.
-      const ctx = (error as { context?: Response }).context;
-      try { const j = ctx ? await ctx.json() : null; if (j?.error) return { error: j.error }; } catch { /* ignore */ }
-      return { error: italian(error.message) };
+    let { data, error } = await call();
+    if (error && unauthorized(error)) {
+      const refreshed = await sb.auth.refreshSession();
+      if (refreshed.error && isAuthRetryableFetchError(refreshed.error)) return { error: italian(refreshed.error.message) } as T;
+      if (!refreshed.error && refreshed.data.session) ({ data, error } = await call());
+      if (refreshed.error || !refreshed.data.session || (error && unauthorized(error))) {
+        await expireSession();
+        return { error: SESSION_EXPIRED } as T;
+      }
     }
-    return data;
+    if (error) return { error: await fnError(error) } as T;
+    return data as T;
   } catch (e) {
-    return { error: italian(String(e)) };
+    return { error: italian(String(e)) } as T;
   }
+}
+
+/** Chiude il login solo su questo dispositivo e mostra l'avviso nella schermata di accesso. */
+async function expireSession(): Promise<void> {
+  loginNotice = SESSION_EXPIRED;
+  try { await supabase?.auth.signOut({ scope: 'local' }); } catch { /* ignore */ }
+  await resolve();
 }
 
 const italian = (msg: string): string =>
@@ -160,8 +191,10 @@ export async function signIn(login: string, password: string): Promise<string | 
   }
 }
 
+/** Esce solo su questo dispositivo: gli altri accessi dello stesso account (altre schede, telefono) restano aperti. */
 export async function signOut(): Promise<void> {
-  try { await supabase?.auth.signOut(); } catch { /* ignore */ }
+  loginNotice = undefined;
+  try { await supabase?.auth.signOut({ scope: 'local' }); } catch { /* ignore */ }
   await resolve();
 }
 
@@ -228,14 +261,7 @@ export interface FamilyCodeStatus { kidId: number; familyId: number | null; crea
 export async function familyCodes(
   req: { action: 'status'; kidIds: number[] } | { action: 'generate'; kidId: number }
 ): Promise<{ status?: FamilyCodeStatus[]; code?: string; error?: string }> {
-  if (!supabase) return { error: 'Collegamento a Supabase non configurato.' };
-  try {
-    const { data, error } = await supabase.functions.invoke('family-code', { body: req });
-    if (error) return { error: await fnError(error) };
-    return data;
-  } catch (e) {
-    return { error: italian(String(e)) };
-  }
+  return invokeAuthed('family-code', req);
 }
 
 /** true se il server Supabase risponde (una lettura senza login: torna vuota, ma senza errori). */
