@@ -132,6 +132,7 @@ const remote = (fn: (sb: NonNullable<typeof supabase>) => PromiseLike<{ error: u
   if (source !== 'admin' || !supabase) return;
   Promise.resolve(fn(supabase)).then((r) => {
     if (r.error) { cloudError = 'Non sono riuscito a salvare classi o maestre su Supabase: riprova.'; emit(); }
+    else if (cloudError) { cloudError = null; emit(); }
   }, () => { cloudError = 'Supabase non risponde: riprova.'; emit(); });
 };
 
