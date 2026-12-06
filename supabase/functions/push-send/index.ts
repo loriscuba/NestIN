@@ -2,6 +2,8 @@
 // - action "reminders": ogni giorno (pg_cron, 18:00 ora italiana) avvisa le famiglie con un colloquio tra 2 giorni;
 // - action "status": quando la maestra conferma o rifiuta una prenotazione (trigger su meeting_slots).
 // - action "notice": nuova comunicazione dalla scuola (trigger su notices), alle famiglie a cui è rivolta.
+// - action "staff": un genitore ha prenotato, spostato o annullato un colloquio (book_meeting / cancel_meeting):
+//   manda al personale le righe di staff_notifications appena create (ids), con link al gestionale NestIN.
 // - action "public-key": restituisce la chiave pubblica VAPID all'app (è pubblica per natura).
 // Chiavi VAPID e segreto di chiamata stanno nella tabella push_settings (solo chiave di servizio).
 // Le chiavi VAPID le genera questa funzione al primo uso: la privata non esce mai dal server.
@@ -16,6 +18,7 @@ const cors = {
 const json = (body: unknown, status = 200, withCors = false) =>
   new Response(JSON.stringify(body), { status, headers: { ...(withCors ? cors : {}), 'Content-Type': 'application/json' } });
 const APP_URL = 'https://loriscuba.github.io/NestIN/nestapp/#/';
+const NESTIN_URL = 'https://loriscuba.github.io/NestIN/nestin/#';
 const fmtDate = (iso: string) =>
   new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
@@ -42,18 +45,14 @@ Deno.serve(async (req) => {
   if (req.headers.get('x-push-secret') !== cfg.data.secret) return json({ error: 'Non autorizzato.' }, 401);
   webpush.setVapidDetails('mailto:noreply@nestapp.invalid', vapid_public!, vapid_private!);
 
-  /** Manda la notifica a tutti i telefoni della famiglia del bambino; toglie le iscrizioni scadute. */
-  const sendToKid = async (kidId: number, payload: Record<string, string>) => {
-    const kid = await db.from('kids').select('name, family_id').eq('id', kidId).maybeSingle();
-    if (!kid.data?.family_id) return 0;
-    const fam = await db.from('families').select('user_id').eq('id', kid.data.family_id).maybeSingle();
-    if (!fam.data?.user_id) return 0;
-    const subs = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', fam.data.user_id);
+  /** Manda la notifica a tutti i dispositivi dell'utente; toglie le iscrizioni scadute. */
+  const sendToUser = async (userId: string, payload: Record<string, string>, url: string) => {
+    const subs = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', userId);
     let sent = 0;
     for (const s of subs.data ?? []) {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify({ ...payload, url: APP_URL }), { TTL: 86400, urgency: 'normal' });
+          JSON.stringify({ ...payload, url }), { TTL: 86400, urgency: 'normal' });
         sent++;
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
@@ -62,6 +61,14 @@ Deno.serve(async (req) => {
       }
     }
     return sent;
+  };
+  /** Manda la notifica a tutti i telefoni della famiglia del bambino. */
+  const sendToKid = async (kidId: number, payload: Record<string, string>) => {
+    const kid = await db.from('kids').select('name, family_id').eq('id', kidId).maybeSingle();
+    if (!kid.data?.family_id) return 0;
+    const fam = await db.from('families').select('user_id').eq('id', kid.data.family_id).maybeSingle();
+    if (!fam.data?.user_id) return 0;
+    return sendToUser(fam.data.user_id, payload, APP_URL);
   };
   const first = (name: string) => name.split(' ')[0];
 
@@ -117,6 +124,18 @@ Deno.serve(async (req) => {
         sent += await sendToKid(k.id, { title: String(n.data.title), body: text.length > 140 ? text.slice(0, 137) + '…' : text, tag: `notice-${n.data.id}` });
       }
       return json({ ok: true, families: seen.size, sent });
+    }
+    if (body.action === 'staff') {
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Number.isFinite).slice(0, 50);
+      if (!ids.length) return json({ ok: true, sent: 0 });
+      const rows = await db.from('staff_notifications').select('id, user_id, title, body, link').in('id', ids);
+      if (rows.error) throw rows.error;
+      let sent = 0;
+      for (const r of rows.data ?? []) {
+        const link = String(r.link ?? '/agenda').startsWith('/') ? String(r.link) : '/agenda';
+        sent += await sendToUser(r.user_id, { title: r.title, body: r.body, tag: `staff-${r.id}`, app: 'nestin' }, NESTIN_URL + link);
+      }
+      return json({ ok: true, notifications: rows.data?.length ?? 0, sent });
     }
     return json({ error: 'Azione sconosciuta.' }, 400);
   } catch (e) {

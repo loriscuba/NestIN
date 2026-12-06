@@ -179,3 +179,47 @@
   .modal-body { padding: 16px 18px calc(24px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { .modal-box { animation: none; } }
+
+/* Campanella notifiche (prenotazioni dei genitori) */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bell-wrap { position: relative; flex-shrink: 0; }
+.bell-btn { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: #fff; color: var(--navy); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.bell-btn:hover, .bell-btn[aria-expanded="true"] { border-color: var(--navy); }
+.bell-count { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #c0392b; color: #fff; font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px #fff; }
+.bell-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 50; width: min(380px, calc(100vw - 24px)); max-height: min(560px, calc(100dvh - 120px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 12px 32px rgba(23, 48, 94, .18); text-align: left; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.bell-all { min-height: 32px; font-size: 14px; }
+.bell-push { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: var(--warn-bg); color: var(--navy); padding: 10px 16px; font: inherit; cursor: pointer; }
+.bell-empty { padding: 18px 16px; }
+.bell-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+.bell-item { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; border-bottom: 1px solid var(--line-soft); background: #fff; padding: 12px 16px; font: inherit; color: var(--navy); cursor: pointer; }
+.bell-item:hover { background: var(--cream); }
+.bell-item.unread { background: #eef4fb; }
+.bell-item.unread:hover { background: #e2edf9; }
+.bell-ico { font-size: 18px; line-height: 1.3; }
+.bell-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.bell-title { font-weight: 800; }
+.bell-body { font-size: 14px; line-height: 1.4; }
+.bell-time { font-size: 12px; color: var(--muted); }
+.bell-dot { width: 10px; height: 10px; border-radius: 50%; background: #1a73e8; flex-shrink: 0; margin-top: 6px; }
+.bell-panel { gap: 0; }
+.bell-panel .btn { max-width: none !important; }
+.bell-foot { width: 100%; border-top: 1px solid var(--line); border-radius: 0; min-height: 44px; font-size: 14px; }
+@media (max-width: 900px) {
+  .bell-panel { position: fixed; top: calc(64px + env(safe-area-inset-top)); right: 12px; left: 12px; width: auto; }
+}
+
+/* Guida all'installazione (in comune con NestApp: packages/shared/src/InstallGuide.tsx) */
+.install-guide { display: flex; flex-direction: column; gap: 10px; }
+.install-guide .btn { width: 100%; }
+.linkish { border: 0; background: transparent; color: var(--navy); font-weight: 700; text-decoration: underline; min-height: 44px; font-size: 14px; }
+.ios-flow { margin: 0; padding: 0; list-style: none; counter-reset: st; display: flex; flex-direction: column; gap: 10px; }
+.ios-flow li { counter-increment: st; display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
+.ios-flow li::before { content: counter(st); flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--sun); color: var(--navy); font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.ios-key { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 26px; padding: 0 6px; border-radius: 13px; background: #f2f2f7; box-shadow: inset 0 0 0 1px #d8d8de; vertical-align: -7px; font-size: 12px; letter-spacing: 1px; color: #1d1d1f; font-weight: 800; }
+.ios-key svg { vertical-align: 0 !important; }
+.detected { display: flex; flex-direction: column; gap: 0; padding: 10px 14px; border-radius: 14px; background: var(--cream); }
+.as-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.qr { width: 200px; max-width: 70%; align-self: center; background: #fff; padding: 6px; border-radius: 12px; border: 1px solid var(--line); }
+.qr svg { display: block; width: 100%; height: auto; }
+.other-guides { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }

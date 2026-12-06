@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { PasswordInput } from './PasswordInput';
+import { disablePush } from './push';
 import { STAFF_ROLE_LABEL, avatarUrl, changePassword, cloudConfigured, removeAvatar, requestPasswordReset, signIn, signOut, squareAvatar, uploadAvatar, useCloud } from './cloud';
 
 const ROLE_LABEL = { staff: 'Gestore', family: 'Famiglia', other: 'Account senza permessi', local: '', loading: '' } as const;
@@ -148,7 +149,7 @@ function Account({ onDone }: { onDone: () => void }) {
         <button type="button" className="btn outline" onClick={() => { setShowPw(true); setMsg(null); }}>Cambia password</button>
       )}
       {msg && <div className={`badge ${msg.ok ? 'ok' : 'bad'}`} style={{ whiteSpace: 'normal' }}>{msg.text}</div>}
-      <button type="button" className="btn ghost" onClick={async () => { await signOut(); onDone(); }}>Esci</button>
+      <button type="button" className="btn ghost" onClick={async () => { await disablePush(); await signOut(); onDone(); }}>Esci</button>
     </div>
   );
 }
