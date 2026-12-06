@@ -94,6 +94,8 @@
 .ag-nav { padding: 0 16px; font-size: 22px; }
 .ag-label { margin-left: 8px; text-transform: capitalize; font-size: 22px; }
 .ag-field { display: flex; flex-direction: column; gap: 4px; min-width: 200px; }
+.ag-field .input { width: 100%; }
+.ag-counts { margin-left: auto; }
 .ag-week { display: grid; gap: 10px; }
 .ag-day { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 6px; min-height: 180px; min-width: 0; }
 .ag-day.today, .ag-cell.today { border-color: var(--sun); box-shadow: inset 0 0 0 2px var(--sun); }
@@ -122,7 +124,10 @@
   .ag-cell .ag-ev.confermato { background: var(--ok-fg); }
   .ag-cell .ag-ev.libero, .ag-cell .ag-ev.rifiutato { background: var(--line); box-shadow: none; }
   .ag-cell .ag-ev b { display: none; }
-  .ag-field { min-width: 0; flex: 1; }
+  /* Filtri su telefono: griglia esplicita (Safari su iPhone schiacciava i campi flex a larghezza zero, con etichette e menu sovrapposti) */
+  .ag-filters { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items: end; }
+  .ag-field { min-width: 0; }
+  .ag-counts { grid-column: 1 / -1; margin-left: 0; }
 }
 /* Gestionale da telefono (anche installato come app): spazi più compatti, niente zoom sui campi, zone sicure dell'iPhone */
 .input, select, textarea { font: inherit; }
