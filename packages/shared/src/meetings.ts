@@ -74,9 +74,11 @@ export function overlaps(a: { date: string; time: string; mins: number }, b: { d
   return s1 < s2 + b.mins && s2 < s1 + a.mins;
 }
 
-/** "Oggi" della demo (ISO) e preavviso minimo per modificare/annullare. */
+/** "Oggi" della demo (ISO), preavviso minimo per prenotare e preavviso predefinito per modificare/annullare. */
 export const DEMO_TODAY = '2026-10-02';
-export const CHANGE_DAYS = 2;
+export const BOOK_DAYS = 2;
+/** Predefinito; il valore vero lo sceglie l'Amministratore in Impostazioni (useChangeDays). */
+export const CHANGE_DAYS = 7;
 export const BOOKING_META: Record<BookingStatus, { label: string; cls: string }> = {
   attesa: { label: 'In attesa di conferma', cls: 'warn' },
   confermato: { label: 'Confermato', cls: 'ok' },
@@ -92,8 +94,12 @@ export const realToday = (): string => new Date().toLocaleDateString('sv-SE', { 
 export const meetingsToday = (): string => (source === 'local' ? DEMO_TODAY : realToday());
 
 const day = (iso: string) => new Date(iso + 'T00:00:00Z').getTime() / 86400000;
-/** Il genitore può modificare/annullare fino a 2 giorni prima del colloquio. */
-export const canChange = (s: MeetingSlot): boolean => day(s.date) - day(meetingsToday()) >= CHANGE_DAYS;
+/** Giorni che mancano al colloquio. */
+export const daysTo = (s: MeetingSlot): number => day(s.date) - day(meetingsToday());
+/** Il genitore può modificare/annullare fino a `days` giorni prima (Impostazioni, predefinito 7). */
+export const canChange = (s: MeetingSlot, days = CHANGE_DAYS): boolean => daysTo(s) >= days;
+/** Il genitore può prenotare uno slot libero fino a 2 giorni prima. */
+export const canBook = (s: MeetingSlot): boolean => daysTo(s) >= BOOK_DAYS;
 export const isFree = (s: MeetingSlot): boolean => !s.booking || s.booking.status === 'rifiutato';
 export const fmtDate = (iso: string): string =>
   new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -234,6 +240,17 @@ const actions = {
       return sb.from('meeting_slots').update({ booking_kid_id: kidId, booking_status: 'attesa', booking_note: note ?? null, booked_at: new Date().toISOString() }).eq('id', id);
     });
   },
+  /** Personale: assegna uno slot a un bambino (confermato subito) o lo sposta da fromId. */
+  assign: (id: number, kidId: number, fromId?: number) => {
+    save((s) => s.map((x) =>
+      x.id === id ? { ...x, booking: { kidId, status: 'confermato' as const } } : x.id === fromId ? { ...x, booking: undefined } : x));
+    remote((sb) => sb.rpc('assign_meeting', { p_slot: id, p_kid: kidId, p_from: fromId ?? null }));
+  },
+  /** Personale: libera uno slot prenotato o assegnato (la famiglia riceve un avviso). */
+  release: (id: number) => {
+    save((s) => s.map((x) => (x.id === id ? { ...x, booking: undefined } : x)));
+    remote((sb) => sb.rpc('release_meeting', { p_slot: id }));
+  },
   cancel: (id: number) => {
     save((s) => s.map((x) => (x.id === id ? { ...x, booking: undefined } : x)));
     if (source === 'family') remote((sb) => sb.rpc('cancel_meeting', { p_slot: id }));
@@ -263,4 +280,38 @@ export function useMeetings() {
 export function slotOfTeacher(s: MeetingSlot, teacherId: string, cls: ClassesState): boolean {
   if (s.teacherId) return s.teacherId === teacherId;
   return classesOfTeacher(cls, teacherId).some((c) => c.sec === s.sec);
+}
+
+/**
+ * Fino a quanti giorni prima i genitori possono modificare o annullare (school_prefs.meeting_change_days).
+ * Le famiglie lo leggono con la funzione meeting_change_days(); nella demo resta CHANGE_DAYS.
+ */
+let changeDays = CHANGE_DAYS;
+let changeBound = '';
+const changeSubs = new Set<() => void>();
+const loadChangeDays = async () => {
+  if (!supabase) return;
+  const { data, error } = await supabase.rpc('meeting_change_days');
+  if (!error && typeof data === 'number') { changeDays = data; changeSubs.forEach((l) => l()); }
+};
+export function useChangeDays(): [number, (n: number) => void] {
+  const cloud = useCloud();
+  useEffect(() => {
+    if (cloud.role === 'loading') return;
+    const key = cloud.role === 'staff' || cloud.role === 'family' ? `${cloud.role}:${cloud.userId ?? ''}` : 'local';
+    if (key === changeBound) return;
+    changeBound = key;
+    if (key === 'local') { changeDays = CHANGE_DAYS; changeSubs.forEach((l) => l()); return; }
+    void loadChangeDays();
+  }, [cloud]);
+  const v = useSyncExternalStore((l) => { changeSubs.add(l); return () => { changeSubs.delete(l); }; }, () => changeDays, () => changeDays);
+  const set = (n: number) => {
+    const val = Math.max(0, Math.min(60, Math.round(n)));
+    changeDays = val; changeSubs.forEach((l) => l());
+    if (supabase && cloud.role === 'staff') {
+      void supabase.from('school_prefs').upsert({ id: 1, meeting_change_days: val, updated_at: new Date().toISOString() })
+        .then(({ error }) => { if (error) void loadChangeDays(); });
+    }
+  };
+  return [v, set];
 }
