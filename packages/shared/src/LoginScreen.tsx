@@ -47,7 +47,10 @@ export function LoginScreen({ onDemo }: { onDemo: () => void }) {
             </button>
           </>
         ) : cloudConfigured ? (
-          <Login who="gestore" />
+          <>
+            {cloud.notice && <div className="badge warn" role="status" style={{ whiteSpace: 'normal' }}>{cloud.notice}</div>}
+            <Login who="gestore" />
+          </>
         ) : null}
         {offline && cloud.role !== 'loading' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 14 }}>

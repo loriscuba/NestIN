@@ -65,7 +65,7 @@ function UserAdmin({ myId }: { myId: string }) {
 
       <div className="card">
         <h2>Personale</h2>
-        {!users ? <div className="muted">Caricamento…</div> : (
+        {!users ? <div className="muted">{busy === 'list' || !err ? 'Caricamento…' : 'Elenco non disponibile.'} {!busy && err && <button className="btn ghost" onClick={() => void run('list', { action: 'list' })}>Riprova</button>}</div> : (
           <div style={{ overflowX: 'auto' }}>
             <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
