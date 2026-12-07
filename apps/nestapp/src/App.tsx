@@ -141,12 +141,18 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
           {demo && <span style={{ fontSize: 14, color: '#d5ddec' }}>Demo con dati di esempio</span>}
         </div>
         {kids.length > 1 && (
-          <div className="row wrap" style={{ gap: 8, marginTop: 4 }} role="group" aria-label="Scegli il bambino">
-            {kids.map((k) => (
-              <button key={k.id} className={`pchip${k.id === child.id ? ' on' : ''}`} style={{ minHeight: 36 }} aria-pressed={k.id === child.id} onClick={() => selectChild(k.id)}>
-                {firstName(k.name)}
-              </button>
-            ))}
+          <div className="kid-switch" role="radiogroup" aria-label="Scegli il bambino">
+            <span className="kid-switch-label">Stai vedendo</span>
+            <div className="kid-switch-opts">
+              {kids.map((k) => {
+                const on = k.id === child.id;
+                return (
+                  <button key={k.id} type="button" role="radio" aria-checked={on} className={`kid-opt${on ? ' on' : ''}`} onClick={() => selectChild(k.id)}>
+                    {on && <span aria-hidden="true">✓ </span>}{firstName(k.name)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
