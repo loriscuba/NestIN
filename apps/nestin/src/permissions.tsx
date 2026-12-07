@@ -54,7 +54,7 @@ export const SECTIONS_MAP: Section[] = [
   { key: 'corsi', path: '/corsi', label: 'Corsi', title: 'Listino corsi', roles: ADMIN, module: true, why: 'Prezzi e iscrizioni ai corsi a pagamento.' },
   { key: 'fatturazione', path: '/fatturazione', label: 'Fatturazione', title: 'Fatturazione mensile', roles: ADMIN, module: true, why: 'Fatture, dati fiscali e codici fiscali dei genitori.' },
   { key: 'economico', path: '/economico', label: 'Economico', title: 'Economico', roles: ADMIN, module: true, why: 'Ricavi, costi e margini della scuola.' },
-  { key: 'classi', path: '/classi', label: 'Classi', title: 'Classi e maestre', roles: ADMIN, module: true, why: 'Composizione delle classi e maestre associate.' },
+  { key: 'classi', path: '/classi', label: 'Classi', title: 'Classi e Maestre', roles: ADMIN, module: true, why: 'Composizione delle classi e maestre associate.' },
   { key: 'impostazioni', path: '/impostazioni', label: 'Impostazioni', title: 'Impostazioni', roles: ADMIN, module: true, why: 'Regole generali della scuola, es. maestre per classe o per bambino.' },
   { key: 'utenti', path: '/utenti', label: 'Utenti', title: 'Utenti e ruoli', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore crea, modifica e disattiva gli account.' },
   { key: 'permessi', path: '/permessi', label: 'Permessi', title: 'Permessi per ruolo', roles: ADMIN, locked: 'admin', why: 'Solo l’Amministratore sceglie quali sezioni vede ciascun ruolo.' },

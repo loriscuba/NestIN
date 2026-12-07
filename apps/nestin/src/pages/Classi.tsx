@@ -1,17 +1,47 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ASSIGN_MODE_LABEL, SECTIONS, SECTION_IDS, STRUCTURES, classOfKid, initials, useClasses, visibleClasses, type SchoolClass, type SectionId } from '@nestin/shared';
+import { ASSIGN_MODE_LABEL, SECTIONS, SECTION_IDS, STRUCTURES, classOfKid, initials, newSectionId, saveSection, useClasses, useCloud, visibleClasses, type SchoolClass, type SectionId } from '@nestin/shared';
 import { useStore } from '../store';
 
 /** Classi composte da bambini, con le maestre associate alla classe o ai singoli bambini (vedi Impostazioni). */
 export function Classi() {
-  const { kids } = useStore();
+  const { kids, moveKid } = useStore();
   const c = useClasses();
+  const cloud = useCloud();
   /** solo_sezioni: una classe per sezione, gestita in automatico (si scelgono solo le maestre). */
   const solo = c.structure === 'solo_sezioni';
   const withSec = c.structure === 'sezioni_classi';
   const word = solo ? 'sezione' : 'classe';
-  const list = visibleClasses(c);
+  const all = visibleClasses(c);
+  /** Cerca per nome della classe, della sezione, di un bambino o di una maestra. */
+  const [q, setQ] = useState('');
+  const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const needle = norm(q.trim());
+  const matches = (x: SchoolClass) => !needle || [
+    x.name, x.sec ? SECTIONS[x.sec]?.name ?? '' : '',
+    ...kids.filter((k) => x.kidIds.includes(k.id)).map((k) => k.name),
+    ...c.teachers.filter((t) => c.links.some((l) => l.teacherId === t.id && l.classId === x.id)).map((t) => t.name)
+  ].some((t) => norm(t).includes(needle));
+  const list = all.filter(matches);
+  /** Nuova sezione con le classi da associare (i bambini di quelle classi passano alla nuova sezione). */
+  const [secForm, setSecForm] = useState<{ name: string; color: string; classIds: number[] } | null>(null);
+  const [secMsg, setSecMsg] = useState<string | null>(null);
+  const [secBusy, setSecBusy] = useState(false);
+  const createSection = async () => {
+    if (!secForm) return;
+    setSecBusy(true); setSecMsg(null);
+    const id = newSectionId(secForm.name);
+    const err = await saveSection({ id, name: secForm.name, tag: '', desc: '', capacity: 0, educatrici: 0, retta: 0, color: secForm.color }, cloud.userId);
+    if (err) { setSecMsg(err); setSecBusy(false); return; }
+    let kidErr: string | null = null;
+    for (const cid of secForm.classIds) {
+      c.setClassSec(cid, id);
+      const cls = c.classes.find((x) => x.id === cid);
+      for (const kid of cls?.kidIds ?? []) kidErr = (await moveKid(kid, id)) ?? kidErr;
+    }
+    setSecBusy(false); setSecForm(null);
+    setSecMsg(kidErr ? `Sezione creata, ma alcuni bambini non sono stati spostati: ${kidErr}` : `Sezione ${secForm.name.trim()} creata${secForm.classIds.length ? ` con ${secForm.classIds.length} ${secForm.classIds.length === 1 ? 'classe' : 'classi'}` : ''}.`);
+  };
   const [selPick, setSelId] = useState<number | null>(list[0]?.id ?? null);
   const selId = list.some((x) => x.id === selPick) ? selPick : list[0]?.id ?? null;
   const [newName, setNewName] = useState('');
@@ -23,12 +53,13 @@ export function Classi() {
   const teachersOf = (classId: number) => c.teachers.filter((t) => has(t.id, { classId }));
   const noClass = kids.filter((k) => !classOfKid(c, k.id));
   /** Con "sezioni con classi" le classi si vedono raggruppate per sezione. */
-  const groups: { title?: string; items: SchoolClass[] }[] = withSec
-    ? [...SECTION_IDS.map((sec) => ({ title: SECTIONS[sec].name, items: list.filter((x) => x.sec === sec) })),
+  const groups: { title?: string; sec?: SectionId; items: SchoolClass[] }[] = withSec
+    ? [...SECTION_IDS.map((sec) => ({ title: SECTIONS[sec].name, sec, items: list.filter((x) => x.sec === sec) })),
       { title: 'Senza sezione', items: list.filter((x) => !x.sec || !SECTION_IDS.includes(x.sec)) }].filter((g) => g.items.length > 0)
     : [{ items: list }];
   const renderItem = (x: SchoolClass) => (
-    <button key={x.id} className={`list-btn${selId === x.id ? ' sel' : ''}`} onClick={() => setSelId(x.id)}>
+    <button key={x.id} className={`list-btn${selId === x.id ? ' sel' : ''}`} onClick={() => setSelId(x.id)}
+      style={x.sec && SECTIONS[x.sec] ? { borderLeft: `6px solid ${SECTIONS[x.sec].color}` } : undefined}>
       <span className={`avatar ${x.sec ?? ''}`} style={{ width: 48, height: 48, fontSize: 17, background: x.sec ? undefined : '#dde3f0' }}>{initials(x.name)}</span>
       <span style={{ display: 'flex', flexDirection: 'column' }}>
         <b>{x.name}</b>
@@ -55,13 +86,24 @@ export function Classi() {
       <section className="split">
         <div className="card" style={{ padding: 20, gap: 10 }}>
           <h2>{solo ? 'Sezioni' : 'Classi'}</h2>
+          {all.length > 0 && (
+            <input className="input" type="search" placeholder={`Cerca ${solo ? 'sezione' : 'classe'}, bambino o maestra…`} value={q}
+              onChange={(e) => setQ(e.target.value)} aria-label="Cerca" />
+          )}
+          {needle && <div className="small muted">{list.length} {list.length === 1 ? 'risultato' : 'risultati'} su {all.length}</div>}
           {groups.map((g, gi) => (
             <div key={g.title ?? gi} className="stack" style={{ gap: 8 }}>
-              {g.title && <div className="label">Sezione {g.title}</div>}
+              {g.title && (
+                <div className="label row" style={{ gap: 8, alignItems: 'center' }}>
+                  {g.sec && <span aria-hidden style={{ width: 14, height: 14, borderRadius: 4, background: SECTIONS[g.sec]?.color }} />}
+                  Sezione {g.title}
+                </div>
+              )}
               {g.items.map(renderItem)}
             </div>
           ))}
-          {list.length === 0 && <div className="muted">{solo ? 'Nessuna sezione: creale in Impostazioni.' : 'Nessuna classe: creane una qui sotto.'}</div>}
+          {needle && list.length === 0 && <div className="muted">Nessuna {word} trovata.</div>}
+          {!needle && list.length === 0 && <div className="muted">{solo ? 'Nessuna sezione: creale in Impostazioni.' : 'Nessuna classe: creane una qui sotto.'}</div>}
           {!solo && <form className="stack" style={{ gap: 8, marginTop: 8 }}
             onSubmit={(e) => { e.preventDefault(); if (!newName.trim() || (withSec && !newSec)) return; setSelId(c.addClass(newName, newSec || undefined)); setNewName(''); }}>
             <div className="label">Nuova classe</div>
@@ -74,6 +116,34 @@ export function Classi() {
             )}
             <button className="btn primary" disabled={!newName.trim() || (withSec && !newSec)}>Crea classe</button>
           </form>}
+          {withSec && !secForm && <button className="btn outline" onClick={() => { setSecMsg(null); setSecForm({ name: '', color: '#46bdc6', classIds: [] }); }}>+ Nuova sezione</button>}
+          {withSec && secForm && (
+            <form className="stack" style={{ gap: 8, marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); void createSection(); }}>
+              <div className="label">Nuova sezione</div>
+              <div className="row" style={{ gap: 8 }}>
+                <input className="input" style={{ flex: 1 }} placeholder="Nome, es. Red" value={secForm.name} onChange={(e) => setSecForm({ ...secForm, name: e.target.value })} />
+                <input type="color" value={secForm.color} onChange={(e) => setSecForm({ ...secForm, color: e.target.value })} aria-label="Colore della sezione"
+                  style={{ width: 52, height: 44, padding: 2, border: '1px solid var(--line-soft)', borderRadius: 10, background: 'none' }} />
+              </div>
+              <div className="small muted">Classi da associare (i loro bambini passano a questa sezione):</div>
+              <div className="stack" style={{ gap: 4, maxHeight: 240, overflowY: 'auto' }}>
+                {all.map((x) => {
+                  const on = secForm.classIds.includes(x.id);
+                  return (
+                    <label key={x.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
+                      <input type="checkbox" checked={on} onChange={() => setSecForm({ ...secForm, classIds: on ? secForm.classIds.filter((i) => i !== x.id) : [...secForm.classIds, x.id] })} />
+                      <span>{x.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn primary" disabled={!secForm.name.trim() || secBusy}>{secBusy ? 'Creo…' : 'Crea sezione'}</button>
+                <button type="button" className="btn ghost" onClick={() => setSecForm(null)}>Annulla</button>
+              </div>
+            </form>
+          )}
+          {secMsg && <div className="small">{secMsg}</div>}
         </div>
 
         <div className="card" style={{ gap: 14 }}>
