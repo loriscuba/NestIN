@@ -232,3 +232,13 @@
 .flagchk.small { min-height: 44px; font-size: 14px; }
 .course-form label.flagchk { flex-direction: row; justify-content: flex-start; text-align: left; }
 .chip.on .muted { color: inherit; opacity: 0.75; }
+
+/* Panoramica e pagine su computer: la pagina occupa tutta la larghezza disponibile (fino a 1200px)
+   e i riquadri della Panoramica si dispongono in più colonne, senza buchi. Sotto i 900px non cambia nulla. */
+.stack.dash-tiles { gap: 24px; }
+@media (min-width: 901px) {
+  .page { width: 100%; }
+  .stack.dash-tiles { display: block; columns: 340px; column-gap: 16px; }
+  .dash-tiles .dash-group { display: contents; }
+  .dash-tiles .card { break-inside: avoid; margin-bottom: 16px; }
+}
