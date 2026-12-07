@@ -54,7 +54,11 @@ export interface Notice {
   author?: string;
   /** Solo NestIN: quante famiglie hanno già risposto all'azione richiesta */
   replies?: number;
+  /** Solo NestIN: chi ha risposto (famiglia su Supabase) e quando (ISO). Nella demo familyId = -id del bambino. */
+  replyList?: NoticeReply[];
 }
+
+export interface NoticeReply { familyId: number; at: string }
 
 export interface MenuDay {
   name: string;

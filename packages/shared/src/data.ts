@@ -93,7 +93,11 @@ export const INITIAL_ABSENCES_MON: Record<number, boolean> = { 4: true, 9: true 
 
 export const INITIAL_NOTICES: Notice[] = [
   { id: 1, title: 'Colloqui di ottobre', target: 'Tutti', date: '1 ott', body: "Sono aperte le prenotazioni per i colloqui con le insegnanti. Scegli lo slot dall'app: ti arriverà una conferma.", action: 'Prenota uno slot', doneLabel: 'Slot prenotato', fresh: true },
-  { id: 2, title: 'Giornata al maneggio', target: 'Tutti', date: '29 set', body: 'I bambini passeranno una giornata al maneggio a conoscere i cavalli. Serve il modulo di autorizzazione firmato entro il 9 ottobre.', action: 'Autorizzo la partecipazione', doneLabel: 'Autorizzazione inviata' },
+  { id: 2, title: 'Giornata al maneggio', target: 'Tutti', date: '29 set', body: 'I bambini passeranno una giornata al maneggio a conoscere i cavalli. Serve il modulo di autorizzazione firmato entro il 9 ottobre.', action: 'Autorizzo la partecipazione', doneLabel: 'Autorizzazione inviata', replies: 5,
+    replyList: [
+      { familyId: -1, at: '2026-09-29T07:12:00Z' }, { familyId: -7, at: '2026-09-29T08:40:00Z' }, { familyId: -11, at: '2026-09-29T17:05:00Z' },
+      { familyId: -3, at: '2026-09-30T06:58:00Z' }, { familyId: -9, at: '2026-10-01T19:22:00Z' }
+    ] },
   { id: 3, title: 'Laboratorio di cucina', target: 'ocean', date: '25 set', body: 'Mercoledì prepariamo i biscotti: portate un grembiulino da casa.' },
   { id: 4, title: 'Retta di ottobre', target: 'Tutti', date: '24 set', body: 'La retta di ottobre scade il 10 ottobre. Trovi importo e avviso di pagamento nella sezione Rette.' }
 ];
