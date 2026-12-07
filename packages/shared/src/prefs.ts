@@ -42,7 +42,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
   const set = (v: T) => {
     cache = { ...cache, [key]: v };
     emit();
-    if (userId) void supabase!.from('user_prefs').upsert({ user_id: userId, data: cache, updated_at: new Date().toISOString() });
+    if (userId) void supabase!.from('user_prefs').upsert({ user_id: userId, data: cache, updated_at: new Date().toISOString() }).then(() => undefined);
   };
   return [value, set];
 }

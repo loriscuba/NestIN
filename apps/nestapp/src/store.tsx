@@ -118,16 +118,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       done: fam ? { ...Object.fromEntries(fam.replied.map((id) => [id, true])), ...done } : done,
       markDone: (id) => {
         setDone((d) => ({ ...d, [id]: true }));
-        if (fam?.familyId != null) void supabase!.from('notice_replies').upsert({ notice_id: id, family_id: fam.familyId }, { ignoreDuplicates: true });
+        // Attenzione: le query di Supabase partono solo con .then()/await, un "void query" non manda niente.
+        if (fam?.familyId != null) {
+          void supabase!.from('notice_replies').upsert({ notice_id: id, family_id: fam.familyId }, { ignoreDuplicates: true })
+            .then(({ error }) => { if (error) setDone((d) => { const n = { ...d }; delete n[id]; return n; }); });
+        }
       },
       absence: fam ? fam.absences[child.id] ?? null : absence,
       sendAbsence: (a) => {
-        if (fam) { void supabase!.from('family_absences').insert({ kid_id: child.id, day: a.day, reason: a.reason }); return; }
+        if (fam) { void supabase!.from('family_absences').insert({ kid_id: child.id, day: a.day, reason: a.reason }).then(() => undefined); return; }
         setAbsence(a);
       },
       clearAbsence: () => {
         const cur = fam?.absences[child.id];
-        if (cur) { void supabase!.from('family_absences').delete().eq('id', cur.id); return; }
+        if (cur) { void supabase!.from('family_absences').delete().eq('id', cur.id).then(() => undefined); return; }
         setAbsence(null);
       },
       payNotices: Object.values(allNotices)
