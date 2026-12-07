@@ -20,6 +20,7 @@ import { Colloqui } from './pages/Colloqui';
 import { Classi } from './pages/Classi';
 import { Impostazioni } from './pages/Impostazioni';
 import { Agenda } from './pages/Agenda';
+import { AgendaSettimanale } from './pages/AgendaSettimanale';
 import { Permessi } from './pages/Permessi';
 import { Moduli } from './pages/Moduli';
 import { MenuButton, Sidebar, useSidebar } from './Sidebar';
@@ -69,7 +70,7 @@ export function App() {
       </select>
     </label>
   );
-  /** Campanella: prenotazioni dei genitori, per chi ha Agenda o Colloqui. */
+  /** Campanella: prenotazioni dei genitori, per chi ha Colloqui o Slot colloqui. */
   const bell = staffLogged && (can('agenda') || can('colloqui')) ? <NotificationBell /> : null;
   const accountBtn = staffLogged ? <CloudAccount who="gestore" /> : (
     <button type="button" className="btn outline" style={{ minHeight: 40, padding: '0 16px' }}
@@ -113,6 +114,7 @@ export function App() {
             <Route path="/pasti" element={<Pasti />} />
             <Route path="/bambini" element={<Bambini />} />
             <Route path="/comunicazioni" element={<Comunicazioni />} />
+            <Route path="/settimana" element={<AgendaSettimanale />} />
             <Route path="/agenda" element={<Agenda />} />
             <Route path="/colloqui" element={<Colloqui />} />
             <Route path="/rette" element={<Rette />} />

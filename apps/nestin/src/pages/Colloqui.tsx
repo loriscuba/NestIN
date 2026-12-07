@@ -62,7 +62,7 @@ export function Colloqui() {
 
       <div className="card">
         <div className="row between wrap">
-          <h2>Agenda colloqui{me ? ` · ${me.name}` : ''}</h2>
+          <h2>Slot creati{me ? ` · ${me.name}` : ''}</h2>
           <div className="row wrap" style={{ gap: 8 }}>
             {pending > 0 && <span className="badge warn">{pending} da confermare</span>}
             {freeIds.length > 1 && (

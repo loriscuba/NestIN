@@ -242,3 +242,31 @@
   .dash-tiles .dash-group { display: contents; }
   .dash-tiles .card { break-inside: avoid; margin-bottom: 16px; }
 }
+
+/* Agenda settimanale delle classi (pagina /settimana) */
+.ws-filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.ws-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-chips .chip { min-height: 40px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; }
+.ws-dot { width: 12px; height: 12px; border-radius: 4px; display: inline-block; flex: none; }
+.ws-tabs { display: none; }
+.ws-week { display: grid; grid-template-columns: repeat(var(--ws-days, 5), minmax(0, 1fr)); gap: 10px; align-items: start; }
+.ws-day { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 160px; }
+.ws-day.today { border-color: var(--sun); box-shadow: inset 0 0 0 2px var(--sun); }
+.ws-day-h { display: flex; flex-direction: column; padding: 2px 4px 6px; border-bottom: 1px solid var(--line-soft); }
+.ws-class { border-left: 6px solid var(--navy); border-radius: 10px; padding: 8px 10px; background: var(--cream); color: var(--navy); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ws-class.mine { box-shadow: inset 0 0 0 2px var(--navy); }
+.ws-time { font-weight: 800; font-size: 14px; }
+.ws-name { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.ws-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+@media (max-width: 1200px) and (min-width: 901px) {
+  .ws-class .badge { font-size: 12px; padding: 1px 8px; }
+}
+@media (max-width: 900px) {
+  .ws-tabs { display: grid; grid-template-columns: repeat(var(--ws-days, 5), minmax(0, 1fr)); gap: 6px; }
+  .ws-tabs .chip { min-height: 48px; padding: 0 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+  .ws-tabs .chip.on .muted { color: inherit; opacity: 0.75; }
+  .ws-week { grid-template-columns: minmax(0, 1fr); }
+  .ws-day { display: none; min-height: 0; }
+  .ws-day.sel { display: flex; }
+  .ws-filters .ag-field { width: 100%; min-width: 0; }
+}

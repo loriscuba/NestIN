@@ -22,7 +22,7 @@ export const ROLE_LABEL: Record<Role, string> = { segreteria: 'Amministratore', 
 export const DB_ROLE: Record<Role, 'admin' | 'teacher'> = { segreteria: 'admin', maestra: 'teacher' };
 
 export type SectionKey =
-  | 'panoramica' | 'presenze' | 'diario' | 'bambini' | 'comunicazioni' | 'agenda' | 'colloqui' | 'pasti'
+  | 'panoramica' | 'presenze' | 'diario' | 'bambini' | 'comunicazioni' | 'settimana' | 'agenda' | 'colloqui' | 'pasti'
   | 'rette' | 'corsi' | 'fatturazione' | 'economico' | 'classi' | 'impostazioni' | 'utenti' | 'permessi' | 'moduli';
 
 export interface Section {
@@ -47,8 +47,10 @@ export const SECTIONS_MAP: Section[] = [
   { key: 'diario', path: '/diario', label: 'Diario', title: 'Diario della giornata', roles: ALL, module: true, why: 'Le insegnanti scrivono alle famiglie com’è andata la giornata.' },
   { key: 'bambini', path: '/bambini', label: 'Bambini', title: 'Bambini', roles: ALL, module: true, why: 'Allergie, deleghe e contatti servono in sezione; rette e corsi seguono i permessi di Rette e Corsi.' },
   { key: 'comunicazioni', path: '/comunicazioni', label: 'Comunicazioni', title: 'Comunicazioni', roles: ALL, module: true, why: 'Avvisi alle famiglie, anche dalla singola sezione.' },
-  { key: 'agenda', path: '/agenda', label: 'Agenda', title: 'Agenda colloqui', roles: ALL, module: true, why: 'Le insegnanti vedono in settimana o nel mese i colloqui prenotati dai genitori.' },
-  { key: 'colloqui', path: '/colloqui', label: 'Colloqui', title: 'Colloqui con le famiglie', roles: ALL, module: true, why: 'Le insegnanti creano gli slot (anche in automatico) e confermano gli incontri.' },
+  { key: 'settimana', path: '/settimana', label: 'Agenda settimanale', title: 'Agenda settimanale delle classi', roles: ALL, module: true, why: 'Tutte le classi della settimana con giorno, orario, sezione e maestra. Solo da guardare: le classi si modificano in Classi.' },
+  // Chiavi e indirizzi restano 'agenda' e 'colloqui' (permessi e moduli già salvati): cambiano solo i nomi.
+  { key: 'agenda', path: '/agenda', label: 'Colloqui', title: 'Colloqui', roles: ALL, module: true, why: 'Le insegnanti vedono in settimana o nel mese i colloqui prenotati dai genitori, e li assegnano o spostano.' },
+  { key: 'colloqui', path: '/colloqui', label: 'Slot colloqui', title: 'Slot dei colloqui', roles: ALL, module: true, why: 'Le insegnanti creano gli slot (anche in automatico) e confermano gli incontri.' },
   { key: 'pasti', path: '/pasti', label: 'Pasti', title: 'Pasti di lunedì', roles: ADMIN, module: true, why: 'Ordini, costi e spesa della cucina sono gestione amministrativa.' },
   { key: 'rette', path: '/rette', label: 'Rette', title: 'Rette', roles: ADMIN, module: true, why: 'Pagamenti delle famiglie: dati economici riservati.' },
   { key: 'corsi', path: '/corsi', label: 'Corsi', title: 'Listino corsi', roles: ADMIN, module: true, why: 'Prezzi e iscrizioni ai corsi a pagamento.' },

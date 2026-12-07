@@ -10,6 +10,7 @@ const ICONS: Record<string, string> = {
   '/diario': 'M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM4 17a3 3 0 0 1 3-3h11M8 8h6',
   '/bambini': 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',
   '/comunicazioni': 'M4 5h16v11H8l-4 4zM8 9h8M8 12h5',
+  '/settimana': 'M3 5h18v15H3zM3 9h18M8 9v11M13 9v11M18 9v11M7 2v4M17 2v4',
   '/agenda': 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4M8 14h3',
   '/colloqui': 'M3 5h12v8H7l-4 3zM9 16v1h8l4 3V9h-3',
   '/pasti': 'M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 2-3 5-3 8h3v10',

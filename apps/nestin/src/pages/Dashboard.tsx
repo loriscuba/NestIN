@@ -45,7 +45,7 @@ export function Dashboard() {
   const todayCourses = showCorsi ? coursesOn(courses, weekday) : [];
   const enrolledIn = (cid: number) => kids.filter((k) => (enrollments[k.id] ?? []).includes(cid)).length;
 
-  // Colloqui di oggi (l'Insegnante vede solo i suoi, come in Agenda)
+  // Colloqui di oggi (l'Insegnante vede solo i suoi, come nella pagina Colloqui)
   const today = meetingsToday();
   const teacherId = role === 'maestra' ? (cloud.role === 'staff' ? cloud.userId : loadMeTeacher()) : undefined;
   const todayMeetings = showColloqui

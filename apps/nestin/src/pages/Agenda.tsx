@@ -7,7 +7,7 @@ import {
 import { useStore } from '../store';
 
 /**
- * Agenda colloqui per le insegnanti: vista settimana o mese delle prenotazioni
+ * Colloqui (prima "Agenda") per le insegnanti: vista settimana o mese delle prenotazioni
  * che i genitori fanno da NestApp. Legge gli stessi slot della pagina Colloqui
  * (useMeetings), quindi una prenotazione nuova compare subito anche qui.
  * L'Insegnante vede solo i suoi colloqui (slotOfTeacher: slot creati da lei o delle sue
