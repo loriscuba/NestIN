@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BILL_STATE_META, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, eur2, groupName, initials, useClasses } from '@nestin/shared';
+import { BILL_STATE_META, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, classOfKid, eur2, groupName, initials, useClasses } from '@nestin/shared';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
@@ -54,6 +54,11 @@ export function Bambini() {
   useEffect(() => { if (selId === null && !editing) pushed.current = false; }, [selId, editing]);
   useEffect(() => { if (!editing) editPushed.current = false; }, [editing]);
   useEffect(() => { setMoveErr(null); }, [selId]);
+  /** Classe (se la struttura ha sezioni e classi) ed età, senza i trattini quando mancano. */
+  const extra = (kidId: number, eta: string) => {
+    const c = cls.structure !== 'solo_classi' ? classOfKid(cls, kidId) : undefined;
+    return [c && `Classe ${c.name}`, eta && eta !== '—' ? eta : ''].filter(Boolean).map((t) => ` · ${t}`).join('');
+  };
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
   const found = kids.find((k) => k.id === selId);
   const sel = editing ? undefined : found;
@@ -78,7 +83,7 @@ export function Bambini() {
             <span style={{ display: 'flex', flexDirection: 'column' }}>
               <b>{k.name}</b>
               <span className="muted small">
-                {groupName(cls, k.sec, undefined, k.id)} · {k.eta}
+                {groupName(cls, k.sec, undefined, k.id)}{extra(k.id, k.eta)}
                 {can('corsi') && (enrollments[k.id] ?? []).length > 0 && ` · ${(enrollments[k.id] ?? []).length} ${(enrollments[k.id] ?? []).length === 1 ? 'corso' : 'corsi'}`}
               </span>
             </span>
@@ -116,7 +121,7 @@ export function Bambini() {
             <div>
               <div>
                 {cls.structure === 'solo_classi' ? (
-                  <div className="muted">Classe {groupName(cls, sel.sec, undefined, sel.id)} · {sel.eta}</div>
+                  <div className="muted">Classe {groupName(cls, sel.sec, undefined, sel.id)}{extra(sel.id, sel.eta)}</div>
                 ) : canEdit ? (
                   <label className="muted row" style={{ gap: 8 }}>
                     Sezione
@@ -124,9 +129,9 @@ export function Bambini() {
                       onChange={(e) => { const sec = e.target.value; void moveKid(sel.id, sec).then(setMoveErr); }}>
                       {(SECTION_IDS.includes(sel.sec) ? SECTION_IDS : [sel.sec, ...SECTION_IDS]).map((id) => <option key={id} value={id}>{SECTIONS[id].name}</option>)}
                     </select>
-                    · {sel.eta}
+                    {extra(sel.id, sel.eta)}
                   </label>
-                ) : <div className="muted">Sezione {SECTIONS[sel.sec].name} · {sel.eta}</div>}
+                ) : <div className="muted">Sezione {SECTIONS[sel.sec].name}{extra(sel.id, sel.eta)}</div>}
                 {moveErr && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{moveErr}</div>}
               </div>
             </div>
