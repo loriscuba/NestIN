@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
 import { parseFatturaXml } from '../importXml';
 import {
-  BILL_STATE_META, BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
+  BILL_STATE_META, BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, visibleMonths, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
   type BillState, type Invoice, type InvoiceLine, type PaymentNotice
 } from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
@@ -25,7 +25,7 @@ export function Fatturazione() {
     issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices, billLines, extras, plans
   } = useStore();
   const today = realToday();
-  const [monthKey, setMonthKey] = useState(() => SCHOOL_MONTHS.filter((m) => m.key <= today.slice(0, 7)).pop()?.key ?? DEFAULT_MONTH);
+  const [monthKey, setMonthKey] = useState(DEFAULT_MONTH);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showSchool, setShowSchool] = useState(false);
@@ -34,6 +34,11 @@ export function Fatturazione() {
   const [invDate, setInvDate] = useState(today);
   const [exportDate, setExportDate] = useState('tutte');
   const month = monthOf(monthKey);
+  /** Dal mese in corso in avanti; i mesi passati solo se hanno avvisi o fatture. */
+  const monthChoices = useMemo(() => {
+    const vis = visibleMonths(BILLING_MONTHS, (k) => !!invoices[k]?.length || Object.keys(payNotices).some((n) => n.startsWith(`${k}:`)));
+    return vis.some((m) => m.key === monthKey) ? vis : [...vis, monthOf(monthKey)].sort((a, b) => a.key.localeCompare(b.key));
+  }, [invoices, payNotices, monthKey]);
   const issued = invoices[monthKey] ?? [];
   const issues = schoolIssues(school);
   const openSchool = () => {
@@ -94,7 +99,7 @@ export function Fatturazione() {
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
             Mese
             <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => { setMonthKey(e.target.value); setSel([]); setMsg(null); setExportDate('tutte'); }}>
-              {BILLING_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key]?.length ? ` · ${invoices[m.key].length} fatture` : ''}</option>)}
+              {monthChoices.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key]?.length ? ` · ${invoices[m.key].length} fatture` : ''}</option>)}
             </select>
           </label>
           <span className="muted small">1. Avviso di pagamento → 2. Pagato → 3. Fattura, entro il venerdì della settimana del pagamento.</span>

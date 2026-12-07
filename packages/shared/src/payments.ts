@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { subscribeTables, supabase, useCloud } from './cloud';
 import { INITIAL_COURSES, INITIAL_ENROLLMENTS, INITIAL_KIDS, INITIAL_PAY, INITIAL_PAYERS, SCHOOL_BILLING_DEFAULT } from './data';
-import { buildLines, invoiceNumber, monthOf, monthsToBill, periodLabel, type Invoice, type InvoiceLine } from './billing';
+import { DEFAULT_MONTH, buildLines, invoiceNumber, monthOf, monthsToBill, periodLabel, type Invoice, type InvoiceLine } from './billing';
 import type { BillingExtra, Course, Kid, MonthRange, Payer, SchoolBilling, SectionId } from './types';
 
 /**
@@ -102,10 +102,10 @@ export function billState(monthKey: string, kidId: number, notices: Record<strin
   return n ? n.status : 'todo';
 }
 
-/** Demo senza server: ottobre avvisato a tutti, pagati quelli di INITIAL_PAY (settembre è già fatturato). */
+/** Demo senza server: il mese in corso avvisato a tutti, pagati quelli di INITIAL_PAY (settembre è già fatturato). */
 const DEMO_NOTICES: PaymentNotice[] = INITIAL_KIDS.map((k) => {
-  const n = buildNotice('2026-10', k, INITIAL_ENROLLMENTS[k.id] ?? [], INITIAL_COURSES, INITIAL_PAYERS[k.id], SCHOOL_BILLING_DEFAULT, '2026-09-24T08:00:00Z');
-  return INITIAL_PAY[k.id] === 'paid' ? { ...n, status: 'paid' as const, paidOn: '2026-10-08' } : n;
+  const n = buildNotice(DEFAULT_MONTH, k, INITIAL_ENROLLMENTS[k.id] ?? [], INITIAL_COURSES, INITIAL_PAYERS[k.id], SCHOOL_BILLING_DEFAULT, `${DEFAULT_MONTH}-01T08:00:00Z`);
+  return INITIAL_PAY[k.id] === 'paid' ? { ...n, status: 'paid' as const, paidOn: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) } : n;
 });
 
 const toMap = (list: PaymentNotice[]): Record<string, PaymentNotice> => Object.fromEntries(list.map((n) => [noticeKey(n.monthKey, n.kidId), n]));

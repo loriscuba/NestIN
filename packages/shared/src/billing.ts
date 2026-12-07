@@ -63,11 +63,18 @@ export const schoolYearMonths = (startYear: number): Month[] =>
 export const SCHOOL_MONTHS: Month[] = schoolYearMonths(2026);
 /** Mesi che si possono fatturare: quest'anno scolastico e il prossimo (es. esami di gennaio e giugno dell'anno dopo). */
 export const BILLING_MONTHS: Month[] = [...SCHOOL_MONTHS, ...schoolYearMonths(2027)];
-export const DEFAULT_MONTH = '2026-10';
+/** Mese in corso (AAAA-MM, ora italiana): da qui partono Fatturazione, Rette e anteprime. */
+export const currentMonthKey = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }).slice(0, 7);
+export const DEFAULT_MONTH = currentMonthKey();
+/** Mesi da mostrare nei menu: dal mese in corso in avanti, più i mesi passati che hanno già avvisi o fatture. */
+export const visibleMonths = (months: Month[], withData: (key: string) => boolean): Month[] => {
+  const now = currentMonthKey();
+  return months.filter((m) => m.key >= now || withData(m.key));
+};
 /** Qualsiasi mese AAAA-MM (anche fuori dall'anno scolastico). */
 export const monthOf = (key: string): Month => {
   const r = /^(\d{4})-(\d{2})$/.exec(key);
-  return r && Number(r[2]) >= 1 && Number(r[2]) <= 12 ? mk(Number(r[1]), Number(r[2])) : SCHOOL_MONTHS[1];
+  return r && Number(r[2]) >= 1 && Number(r[2]) <= 12 ? mk(Number(r[1]), Number(r[2])) : mk(Number(DEFAULT_MONTH.slice(0, 4)), Number(DEFAULT_MONTH.slice(5, 7)));
 };
 export const addMonths = (key: string, n: number): string => {
   const m = monthOf(key);

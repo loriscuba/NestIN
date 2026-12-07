@@ -1,12 +1,10 @@
 import { useMemo, useState } from 'react';
-import { BILL_STATE_META, SCHOOL_MONTHS, cap, eur2, firstName, invoiceDeadline, itDate, lastName, monthOf, noticeKey, realToday, SECTIONS } from '@nestin/shared';
+import { BILL_STATE_META, DEFAULT_MONTH, SCHOOL_MONTHS, visibleMonths, cap, eur2, firstName, invoiceDeadline, itDate, lastName, monthOf, noticeKey, realToday, SECTIONS } from '@nestin/shared';
 import { useStore } from '../store';
 
-/** Mese da mostrare: l'ultimo fino a oggi con avvisi, altrimenti il mese in corso. */
-export function retteMonth(keys: string[]): string {
-  const now = realToday().slice(0, 7);
-  const withNotices = keys.map((k) => k.split(':')[0]).filter((m) => m <= now).sort().pop();
-  return withNotices ?? SCHOOL_MONTHS.filter((m) => m.key <= now).pop()?.key ?? SCHOOL_MONTHS[0].key;
+/** Mese da mostrare: sempre il mese in corso (i mesi passati restano nel menu se hanno avvisi). */
+export function retteMonth(_keys?: string[]): string {
+  return realToday().slice(0, 7) || DEFAULT_MONTH;
 }
 
 /** Rette: incassi degli avvisi di pagamento. Segnare "pagata" qui rende la fattura emettibile in Fatturazione. */
@@ -17,6 +15,10 @@ export function Rette() {
   const [paidOn, setPaidOn] = useState(today);
   const [err, setErr] = useState<string | null>(null);
   const month = monthOf(monthKey);
+  const monthChoices = useMemo(() => {
+    const vis = visibleMonths(SCHOOL_MONTHS, (k) => Object.keys(payNotices).some((n) => n.startsWith(`${k}:`)));
+    return vis.some((m) => m.key === monthKey) ? vis : [...vis, monthOf(monthKey)].sort((a, b) => a.key.localeCompare(b.key));
+  }, [payNotices, monthKey]);
 
   const rows = useMemo(() => kids.map((k) => ({ kid: k, n: payNotices[noticeKey(monthKey, k.id)], st: billState(monthKey, k.id) })).filter((r) => r.n), [kids, payNotices, monthKey, billState]);
   const dovuto = rows.reduce((a, r) => a + r.n!.total, 0);
@@ -34,7 +36,7 @@ export function Rette() {
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
             Mese
             <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => setMonthKey(e.target.value)}>
-              {SCHOOL_MONTHS.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}</option>)}
+              {monthChoices.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}</option>)}
             </select>
           </label>
           <label className="row small" style={{ gap: 8 }}>
