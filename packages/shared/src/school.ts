@@ -36,7 +36,7 @@ export function useSchoolBilling(manage?: boolean) {
   const setSchool = (s: SchoolBilling) => {
     setState(s);
     if (cloud.role === 'staff' && (manage ?? isAdmin(cloud)) && supabase) {
-      void supabase.from('school_settings').upsert({ id: 1, data: s, updated_at: new Date().toISOString() });
+      void supabase.from('school_settings').upsert({ id: 1, data: s, updated_at: new Date().toISOString() }).then(() => undefined);
     }
   };
   return { school, setSchool };
