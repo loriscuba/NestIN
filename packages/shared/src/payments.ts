@@ -102,7 +102,7 @@ export function billState(monthKey: string, kidId: number, notices: Record<strin
   return n ? n.status : 'todo';
 }
 
-/** Demo senza server: il mese in corso avvisato a tutti, pagati quelli di INITIAL_PAY (settembre è già fatturato). */
+/** Demo senza server: il mese in corso avvisato a tutti, pagati quelli di INITIAL_PAY */
 const DEMO_NOTICES: PaymentNotice[] = INITIAL_KIDS.map((k) => {
   const n = buildNotice(DEFAULT_MONTH, k, INITIAL_ENROLLMENTS[k.id] ?? [], INITIAL_COURSES, INITIAL_PAYERS[k.id], SCHOOL_BILLING_DEFAULT, `${DEFAULT_MONTH}-01T08:00:00Z`);
   return INITIAL_PAY[k.id] === 'paid' ? { ...n, status: 'paid' as const, paidOn: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) } : n;
