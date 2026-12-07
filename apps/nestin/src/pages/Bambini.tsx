@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BILL_STATE_META, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, classOfKid, eur2, groupName, initials, useClasses } from '@nestin/shared';
+import { BILL_STATE_META, SCHOOL_MONTHS, SECTIONS, classOfKid, eur2, initials, useClasses } from '@nestin/shared';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
@@ -11,10 +11,9 @@ import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
   const cls = useClasses();
-  const { kids, payNotices, billState, can, courses, enrollments, toggleEnroll, replaceEnroll, school, moveKid } = useStore();
+  const { kids, payNotices, billState, can, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
   const payMonth = retteMonth(Object.keys(payNotices));
   const payMonthLabel = SCHOOL_MONTHS.find((m) => m.key === payMonth)?.label.split(' ')[0] ?? '';
-  const [moveErr, setMoveErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   // La scheda aperta sta nella cronologia: il tasto indietro del telefono la chiude
   const location = useLocation();
@@ -53,12 +52,20 @@ export function Bambini() {
   };
   useEffect(() => { if (selId === null && !editing) pushed.current = false; }, [selId, editing]);
   useEffect(() => { if (!editing) editPushed.current = false; }, [editing]);
-  useEffect(() => { setMoveErr(null); }, [selId]);
-  /** Classe (se la struttura ha sezioni e classi) ed età, senza i trattini quando mancano. */
-  const extra = (kidId: number, eta: string) => {
-    const c = cls.structure !== 'solo_classi' ? classOfKid(cls, kidId) : undefined;
-    return [c && `Classe ${c.name}`, eta && eta !== '—' ? eta : ''].filter(Boolean).map((t) => ` · ${t}`).join('');
+  /**
+   * Dove sta il bambino, senza ripetizioni: la classe (che di solito contiene già il nome della sezione,
+   * es. "Cambridge · Kid's Box 2 · Lun 15:00-16:20"), la sezione solo se il nome della classe non la dice.
+   * Con "sezioni e classi" la sezione segue la classe: si cambia da Classi e Maestre, non dalla scheda.
+   */
+  const place = (kidId: number, sec: string) => {
+    const secName = SECTIONS[sec]?.name ?? sec;
+    if (cls.structure === 'solo_sezioni') return secName;
+    const c = classOfKid(cls, kidId);
+    if (cls.structure === 'solo_classi') return c?.name ?? 'Senza classe';
+    if (!c) return `${secName} · senza classe`;
+    return c.name.toLowerCase().startsWith(secName.toLowerCase()) ? c.name : `${secName} · ${c.name}`;
   };
+  const etaTxt = (eta: string) => (eta && eta !== '—' ? ` · ${eta}` : '');
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
   const found = kids.find((k) => k.id === selId);
   const sel = editing ? undefined : found;
@@ -83,7 +90,7 @@ export function Bambini() {
             <span style={{ display: 'flex', flexDirection: 'column' }}>
               <b>{k.name}</b>
               <span className="muted small">
-                {groupName(cls, k.sec, undefined, k.id)}{extra(k.id, k.eta)}
+                {place(k.id, k.sec)}{etaTxt(k.eta)}
                 {can('corsi') && (enrollments[k.id] ?? []).length > 0 && ` · ${(enrollments[k.id] ?? []).length} ${(enrollments[k.id] ?? []).length === 1 ? 'corso' : 'corsi'}`}
               </span>
             </span>
@@ -120,19 +127,10 @@ export function Bambini() {
           <>
             <div>
               <div>
-                {cls.structure === 'solo_classi' ? (
-                  <div className="muted">Classe {groupName(cls, sel.sec, undefined, sel.id)}{extra(sel.id, sel.eta)}</div>
-                ) : canEdit ? (
-                  <label className="muted row" style={{ gap: 8 }}>
-                    Sezione
-                    <select className="input" style={{ width: 'auto', minHeight: 36, padding: '0 10px' }} value={sel.sec}
-                      onChange={(e) => { const sec = e.target.value; void moveKid(sel.id, sec).then(setMoveErr); }}>
-                      {(SECTION_IDS.includes(sel.sec) ? SECTION_IDS : [sel.sec, ...SECTION_IDS]).map((id) => <option key={id} value={id}>{SECTIONS[id].name}</option>)}
-                    </select>
-                    {extra(sel.id, sel.eta)}
-                  </label>
-                ) : <div className="muted">Sezione {SECTIONS[sel.sec].name}{extra(sel.id, sel.eta)}</div>}
-                {moveErr && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{moveErr}</div>}
+                <div className="muted">{place(sel.id, sel.sec)}{etaTxt(sel.eta)}</div>
+                {canEdit && (cls.structure === 'solo_sezioni'
+                  ? <div className="muted small">La sezione si cambia da “Modifica dati”.</div>
+                  : can('classi') && <div className="muted small">{cls.structure === 'sezioni_classi' ? 'Classe e sezione si cambiano' : 'La classe si cambia'} da <Link to="/classi">Classi e Maestre</Link>.</div>)}
               </div>
             </div>
             {canEdit && (

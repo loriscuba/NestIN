@@ -48,6 +48,10 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
   const withSections = showSections(cls.structure);
   const classes = showClasses(cls.structure) && can('classi') ? visibleClasses(cls) : [];
   const today = new Date().toISOString().slice(0, 10);
+  /** Con le classi la sezione non si sceglie: è quella della classe (la si collega in Classi e Maestre). */
+  const pickClass = classes.length > 0 && cls.structure !== 'solo_sezioni';
+  const chosen = pickClass && f.classId != null ? cls.classes.find((c) => c.id === f.classId) : undefined;
+  const sec = chosen?.sec ?? f.sec;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -57,7 +61,7 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
     // "Famiglia propria": resta quella attuale se è solo sua, altrimenti nessuna (il codice NestApp ne crea una nuova)
     const target = f.familyId ?? (ownFamilyOnlyMe ? kid!.familyId! : null);
     const draft: KidDraft = {
-      id: kid?.id, name: f.name, sec: f.sec, nascita: f.nascita || undefined,
+      id: kid?.id, name: f.name, sec, nascita: f.nascita || undefined,
       nota: f.nota, contatto: joinContatto(f.chi1, f.tel1), contatto2: joinContatto(f.chi2, f.tel2),
       delega: f.delega, soloCorsi: f.soloCorsi,
       familyId: target === (kid?.familyId ?? null) ? undefined : target
@@ -83,22 +87,28 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
         <input className="input" type="date" max={today} value={f.nascita} onChange={(e) => set('nascita', e.target.value)} />
         <span className="muted small">{f.nascita ? `Età: ${etaDa(f.nascita)}` : kid?.eta && kid.eta !== '—' ? `Età attuale: ${kid.eta} (con la data si aggiorna da sola)` : 'Facoltativa: l’età si calcola da qui.'}</span>
       </label>
-      {withSections && (
+      {pickClass && (
+        <label>Classe
+          <select className="input" value={f.classId ?? ''} onChange={(e) => set('classId', e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Nessuna classe</option>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          {withSections && (
+            <span className="muted small">
+              {chosen?.sec ? `Sezione ${SECTIONS[chosen.sec]?.name ?? chosen.sec}: è quella della classe.`
+                : chosen ? `Questa classe non ha una sezione: collegatela in Classi e Maestre. Per ora resta ${SECTIONS[f.sec]?.name ?? f.sec}.`
+                : kid ? `Senza classe resta la sezione ${SECTIONS[f.sec]?.name ?? f.sec}.` : `Senza classe va nella sezione ${SECTIONS[f.sec]?.name ?? f.sec}.`}
+            </span>
+          )}
+        </label>
+      )}
+      {withSections && !pickClass && (
         <label>Sezione
           <select className="input" value={f.sec} onChange={(e) => set('sec', e.target.value)}>
             {(SECTION_IDS.includes(f.sec) ? SECTION_IDS : [f.sec, ...SECTION_IDS]).map((id) => <option key={id} value={id}>{SECTIONS[id]?.name ?? id}</option>)}
           </select>
         </label>
       )}
-      {classes.length > 0 && cls.structure !== 'solo_sezioni' && (
-        <label>Classe
-          <select className="input" value={f.classId ?? ''} onChange={(e) => set('classId', e.target.value ? Number(e.target.value) : null)}>
-            <option value="">Nessuna classe</option>
-            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>
-      )}
-
       <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
         <legend className="label" style={{ padding: 0, marginBottom: 6 }}>Contatto principale</legend>
         <div className="row wrap" style={{ gap: 8 }}>
