@@ -3,6 +3,7 @@ import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nes
 import { useStore } from '../store';
 import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
 import { parseFatturaXml } from '../importXml';
+import { invoicesPayerIssues } from '../fatturaPaCheck';
 import {
   BILL_STATE_META, BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
   type BillState, type Invoice, type InvoiceLine, type PaymentNotice
@@ -69,6 +70,7 @@ export function Fatturazione() {
   const cancelable = cancelableInvoices(monthKey);
   const exportDates = [...new Set(issued.map((i) => i.date))].sort();
   const exportList = exportDate === 'tutte' ? issued : issued.filter((i) => i.date === exportDate);
+  const payerWarn = useMemo(() => invoicesPayerIssues(exportList), [exportList]);
   const exportSlug = exportDate === 'tutte' ? monthKey : `${monthKey}_emesse_${exportDate}`;
 
   const run = async (label: string, fn: () => Promise<string | null | void> | string | null | void, ok?: string) => {
@@ -265,6 +267,13 @@ export function Fatturazione() {
                 <b>Prima dell'import completa i dati di chi emette le fatture:</b>
                 <ul>{issues.map((i) => <li key={i}>{i}</li>)}</ul>
                 <button className="btn outline" style={{ fontSize: 14, padding: '0 14px' }} onClick={openSchool}>Completa i dati</button>
+              </div>
+            )}
+            {payerWarn.length > 0 && (
+              <div className="xml-warn small">
+                <b>Lo SdI scarterebbe queste fatture: i dati dell'intestatario sono incompleti o sbagliati.</b>
+                <ul>{payerWarn.slice(0, 8).map((i) => <li key={i}>{i}</li>)}</ul>
+                {payerWarn.length > 8 && <div>…e altre {payerWarn.length - 8}.</div>}
               </div>
             )}
             <div className="row wrap" style={{ gap: 10 }}>
