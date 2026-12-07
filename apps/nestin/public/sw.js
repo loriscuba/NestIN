@@ -23,7 +23,12 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of all) {
-      if (c.url.startsWith(self.registration.scope)) { await c.focus(); if ('navigate' in c) await c.navigate(url); return; }
+      if (c.url.startsWith(self.registration.scope)) {
+        // App già aperta: le diciamo quale pagina mostrare (cambio di pagina interno, senza ricaricare).
+        await c.focus();
+        c.postMessage({ type: 'open-url', url });
+        return;
+      }
     }
     await self.clients.openWindow(url);
   })());
