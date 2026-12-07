@@ -5,6 +5,8 @@ import {
 } from '@nestin/shared';
 import { useStore } from '../store';
 import { retteMonth } from './Rette';
+import { dueState, useTasks } from '../tasks';
+import { dueLabel } from './Task';
 import { coursesOn, courseFor, courseTime, todayWeekday, weekdayName } from '../courseSchedule';
 
 const BAR = new Proxy({} as Record<string, string>, { get: (_t, id) => `var(--${String(id)})` });
@@ -34,7 +36,11 @@ export function Dashboard() {
   const showRette = can('rette');
   const showEconomico = can('economico');
   const showFatture = can('fatturazione');
-  const showBambini = can('bambini');
+  const showTask = can('task');
+  const { tasks, myId } = useTasks();
+  /** Da fare: i task aperti, prima quelli per me o per tutti, poi per scadenza (al massimo 6). */
+  const openTasks = showTask ? tasks.filter((t) => !t.doneAt) : [];
+  const dashTasks = [...openTasks].sort((a, b) => Number(!!a.assignedTo && a.assignedTo !== myId) - Number(!!b.assignedTo && b.assignedTo !== myId)).slice(0, 6);
 
   /** Riquadri delle presenze: per sezione, oppure per classe se la scuola usa solo le classi. */
   const groups = cls.structure === 'solo_classi'
@@ -78,7 +84,7 @@ export function Dashboard() {
   const toNotify = curMonth ? kids.filter((k) => billState(curMonth.key, k.id) === 'todo').length : 0;
 
   const meals = kids.length - kids.filter((k) => absMon[k.id]).length;
-  const hasTodo = showBambini || showMenu || showRette;
+  const hasTodo = showTask || showMenu || showRette;
   const hasMoney = showRette || showEconomico || showFatture;
 
   return (
@@ -221,8 +227,18 @@ export function Dashboard() {
               {hasTodo && (
                 <div className="card" style={{ gap: 10 }}>
                   <h2>Da fare</h2>
-                  {showBambini && <div className="todo"><span>Certificati medici in scadenza</span><span className="badge warn">3</span></div>}
-                  {showBambini && <div className="todo"><span>Autorizzazioni giornata al maneggio</span><span className="badge info">7 mancanti</span></div>}
+                  {showTask && dashTasks.map((t) => (
+                    <button key={t.id} className="todo" onClick={() => nav('/task')}>
+                      <span>{t.title}</span>
+                      {t.due && <span className={`badge ${{ late: 'bad', today: 'warn', later: 'info' }[dueState(t.due)!]}`}>{dueLabel(t.due).replace('Entro il ', '')}</span>}
+                    </button>
+                  ))}
+                  {showTask && openTasks.length > dashTasks.length && (
+                    <button className="todo" onClick={() => nav('/task')}><span className="muted">Altri task aperti</span><span className="badge navy-soft">{openTasks.length - dashTasks.length}</span></button>
+                  )}
+                  {showTask && openTasks.length === 0 && (
+                    <button className="todo" onClick={() => nav('/task')}><span className="muted">Nessun task aperto</span><span className="badge sun">Aggiungi</span></button>
+                  )}
                   {showMenu && <button className="todo" onClick={() => nav('/pasti')}><span>Pasti di lunedì da confermare</span><span className="badge info">{meals}</span></button>}
                   {showRette && <button className="todo" onClick={() => nav('/rette')}><span>Rette da incassare</span><span className="badge bad">{unpaid.length}</span></button>}
                 </div>

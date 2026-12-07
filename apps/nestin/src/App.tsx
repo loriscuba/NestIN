@@ -6,6 +6,7 @@ import { Utenti } from './pages/Utenti';
 import { useStore, type Role } from './store';
 import { Dashboard } from './pages/Dashboard';
 import { Presenze } from './pages/Presenze';
+import { Task } from './pages/Task';
 import { Pasti } from './pages/Pasti';
 import { Bambini } from './pages/Bambini';
 import { Diario } from './pages/Diario';
@@ -109,6 +110,7 @@ export function App() {
         {allowed ? (
           <Routes>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/task" element={<Task />} />
             <Route path="/presenze" element={<Presenze />} />
             <Route path="/diario" element={<Diario />} />
             <Route path="/pasti" element={<Pasti />} />
