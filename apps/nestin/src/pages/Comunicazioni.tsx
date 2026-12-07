@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { SECTION_IDS, targetClass, targetLabel, type NoticeTarget } from '@nestin/shared';
 import { useStore } from '../store';
 import { usePerms } from '../permissions';
+import { NoticeReplies } from './NoticeReplies';
 
 /** Risposte pronte che si possono chiedere alle famiglie (testo del pulsante → testo dopo la risposta). */
 const ASKS = [
@@ -13,7 +14,7 @@ const ASKS = [
 type AskId = (typeof ASKS)[number]['id'];
 
 export function Comunicazioni() {
-  const { notices, sendNotice, deleteNotice, role } = useStore();
+  const { notices, sendNotice, deleteNotice, role, kids } = useStore();
   const { live, visible, setVisible } = usePerms();
   const [composing, setComposing] = useState(false);
   const [target, setTarget] = useState<NoticeTarget>('Tutti');
@@ -22,6 +23,7 @@ export function Comunicazioni() {
   const [ask, setAsk] = useState<AskId>('none');
   const [confirmDel, setConfirmDel] = useState<number | null>(null);
   const [visErr, setVisErr] = useState<string | null>(null);
+  const [repliesOf, setRepliesOf] = useState<number | null>(null);
   /** In NestApp la sezione Avvisi può essere nascosta dall'Amministratore: allora le famiglie non le vedono. */
   const familiesSee = visible.nestapp.avvisi !== false;
 
@@ -85,7 +87,11 @@ export function Comunicazioni() {
           </div>
           <div style={{ color: '#3b4a66', whiteSpace: 'pre-line' }}>{m.body}</div>
           <div className="row wrap" style={{ gap: 8 }}>
-            {m.action && <span className="badge info">{m.replies ?? 0} {m.replies === 1 ? 'risposta' : 'risposte'} · “{m.action}”</span>}
+            {m.action && (
+              <button type="button" className="badge info badge-btn" title="Vedi chi ha risposto" onClick={() => setRepliesOf(m.id)}>
+                {m.replies ?? 0} {m.replies === 1 ? 'risposta' : 'risposte'} · “{m.action}” · Vedi chi
+              </button>
+            )}
             <span style={{ marginLeft: 'auto' }} />
             {confirmDel === m.id ? (
               <>
@@ -99,6 +105,7 @@ export function Comunicazioni() {
           </div>
         </div>
       ))}
+      <NoticeReplies notice={notices.find((n) => n.id === repliesOf) ?? null} kids={kids} onClose={() => setRepliesOf(null)} />
     </section>
   );
 }

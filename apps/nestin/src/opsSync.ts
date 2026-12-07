@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { subscribeTables, supabase, useCloud, type DiaryEntry, type DiaryFlags, type Notice, type NoticeTarget, type PayStatus } from '@nestin/shared';
+import { subscribeTables, supabase, useCloud, type DiaryEntry, type DiaryFlags, type Notice, type NoticeReply, type NoticeTarget, type PayStatus } from '@nestin/shared';
 
 /**
  * Dati operativi della giornata su Supabase (personale collegato): presenze, diario, pasti,
@@ -55,7 +55,7 @@ async function fetchOps(): Promise<OpsData> {
     sb.from('fee_status').select('kid_id, status, reminded'),
     sb.from('notices').select('*').order('created_at', { ascending: false }),
     sb.from('app_settings').select('key, value'),
-    sb.from('notice_replies').select('notice_id')
+    sb.from('notice_replies').select('notice_id, family_id, created_at').order('created_at')
   ]);
   const errs = [att, de, df, ma, fs, no, st].filter((r) => r.error);
   if (errs.length === 7) throw errs[0].error;
@@ -66,13 +66,13 @@ async function fetchOps(): Promise<OpsData> {
   for (const r of ma.data ?? []) out.absMon[r.kid_id] = true;
   for (const r of fs.data ?? []) { out.pay[r.kid_id] = r.status as PayStatus; if (r.reminded) out.reminded[r.kid_id] = true; }
   const dayAgo = Date.now() - 86400000;
-  const replies: Record<number, number> = {};
-  for (const r of nr.data ?? []) replies[r.notice_id] = (replies[r.notice_id] ?? 0) + 1;
+  const replies: Record<number, NoticeReply[]> = {};
+  for (const r of nr.data ?? []) (replies[r.notice_id] ??= []).push({ familyId: r.family_id, at: r.created_at });
   out.notices = (no.data ?? []).map((r) => ({
     id: r.id, title: r.title, body: r.body, target: r.target as NoticeTarget,
     action: r.action ?? undefined, doneLabel: r.done_label ?? undefined,
     date: r.date_label || shortDate(r.created_at), fresh: new Date(r.created_at).getTime() > dayAgo,
-    author: r.author_name || undefined, replies: replies[r.id] ?? 0
+    author: r.author_name || undefined, replies: replies[r.id]?.length ?? 0, replyList: replies[r.id] ?? []
   }));
   for (const r of st.data ?? []) {
     if (r.key === 'meal_cost') out.costoPasto = String(r.value);
