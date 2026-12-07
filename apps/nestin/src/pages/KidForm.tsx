@@ -52,11 +52,19 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
   const pickClass = classes.length > 0 && cls.structure !== 'solo_sezioni';
   const chosen = pickClass && f.classId != null ? cls.classes.find((c) => c.id === f.classId) : undefined;
   const sec = chosen?.sec ?? f.sec;
+  /** Classi in ordine, raggruppate per sezione colorata quando la scuola ha sezioni e classi. */
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'it', { numeric: true });
+  const classGroups: { key: string; label?: string; items: typeof classes }[] = withSections
+    ? [...SECTION_IDS.map((id) => ({ key: id, label: SECTIONS[id]?.name ?? id, items: classes.filter((c) => c.sec === id).sort(byName) })),
+       { key: '_', label: 'Senza sezione', items: classes.filter((c) => !c.sec || !SECTION_IDS.includes(c.sec)).sort(byName) }]
+      .filter((g) => g.items.length > 0)
+    : [{ key: 'all', items: [...classes].sort(byName) }];
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     if (!f.name.trim()) { setErr('Scrivete nome e cognome del bambino.'); return; }
+    if (pickClass && f.classId == null) { setErr('Scegliete la classe del bambino.'); return; }
     setBusy(true); setErr(null);
     // "Famiglia propria": resta quella attuale se è solo sua, altrimenti nessuna (il codice NestApp ne crea una nuova)
     const target = f.familyId ?? (ownFamilyOnlyMe ? kid!.familyId! : null);
@@ -89,15 +97,17 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
       </label>
       {pickClass && (
         <label>Classe
-          <select className="input" value={f.classId ?? ''} onChange={(e) => set('classId', e.target.value ? Number(e.target.value) : null)}>
-            <option value="">Nessuna classe</option>
-            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <select className="input" value={f.classId ?? ''} required onChange={(e) => set('classId', e.target.value ? Number(e.target.value) : null)}>
+            <option value="" disabled>Scegliete la classe</option>
+            {classGroups.map((g) => g.label
+              ? <optgroup key={g.key} label={g.label}>{g.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+              : g.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>))}
           </select>
           {withSections && (
             <span className="muted small">
               {chosen?.sec ? `Sezione ${SECTIONS[chosen.sec]?.name ?? chosen.sec}: è quella della classe.`
                 : chosen ? `Questa classe non ha una sezione: collegatela in Classi e Maestre. Per ora resta ${SECTIONS[f.sec]?.name ?? f.sec}.`
-                : kid ? `Senza classe resta la sezione ${SECTIONS[f.sec]?.name ?? f.sec}.` : `Senza classe va nella sezione ${SECTIONS[f.sec]?.name ?? f.sec}.`}
+                : 'La sezione è quella della classe.'}
             </span>
           )}
         </label>
