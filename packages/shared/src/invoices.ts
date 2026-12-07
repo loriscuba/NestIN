@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAdmin, subscribeTables, supabase, useCloud } from './cloud';
-import { INITIAL_COURSES, INITIAL_ENROLLMENTS, INITIAL_KIDS, INITIAL_PAYERS, SCHOOL_BILLING_DEFAULT } from './data';
-import { buildInvoices, type Invoice } from './billing';
+import type { Invoice } from './billing';
 
 /**
  * Fatture emesse dalla segreteria (AAAA-MM → fatture), condivise tra NestIN e NestApp.
  * Stanno solo su Supabase: nel browser non si salva niente. Nella demo senza server
- * si parte da settembre già fatturato, in memoria (si perde ricaricando).
+ * si parte senza fatture, in memoria (si perde ricaricando).
  */
 
-/** Mese precedente già fatturato all'avvio della demo (settembre, numeri 1/00…). */
-export const INITIAL_ISSUED: Record<string, Invoice[]> = {
-  '2026-09': buildInvoices('2026-09', INITIAL_KIDS, INITIAL_ENROLLMENTS, INITIAL_COURSES, INITIAL_PAYERS, SCHOOL_BILLING_DEFAULT, 1)
-};
+/** All'avvio della demo non c'è nessuna fattura emessa: la numerazione dell'anno parte da 1. */
+export const INITIAL_ISSUED: Record<string, Invoice[]> = {};
 
 
 const byMonth = (list: Invoice[]): Record<string, Invoice[]> => {
