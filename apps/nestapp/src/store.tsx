@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, noticeVisibleTo, subscribeTables, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type NoticeTarget, type PaymentNotice, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
 
 interface Absence { day: string; reason: string }
@@ -23,6 +23,8 @@ interface Store {
   /** Mesi (AAAA-MM) con una fattura arrivata mentre l'app era aperta e non ancora vista */
   newInvoices: string[];
   markInvoicesSeen: () => void;
+  /** Rilegge da Supabase i dati della famiglia (es. una comunicazione appena aperta da una notifica). */
+  refresh: () => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -81,13 +83,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const familyKids = cloud.role === 'family' && cloud.kidIds.length ? cloud.kidIds : [DEMO_CHILD_ID];
   const family = cloud.role === 'family' && !!supabase;
   const [fam, setFam] = useState<FamilyData | null>(null);
+  const reload = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     if (!family) { setFam(null); return; }
     let alive = true;
     const load = () => fetchFamily().then((d) => { if (alive) setFam(d); }, () => {});
+    reload.current = load;
     void load();
     const off = subscribeTables('family', ['diary_entries', 'diary_flags', 'notices', 'family_absences', 'kids'], () => void load());
-    return () => { alive = false; off(); };
+    // Sul telefono l'app installata resta sospesa in background e il canale realtime si perde:
+    // quando torna in primo piano (o torna la rete) rileggiamo, così avvisi e diario arrivati intanto compaiono.
+    const wake = () => { if (document.visibilityState === 'visible') void load(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('online', wake);
+    return () => {
+      alive = false; off(); reload.current = null;
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('online', wake);
+    };
   }, [family, cloud.userId]);
   const allKids = fam?.kids.length ? fam.kids : INITIAL_KIDS;
   const kids = allKids.filter((k) => familyKids.includes(k.id));
@@ -139,7 +154,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .sort((a, b) => b.monthKey.localeCompare(a.monthKey)),
       invoices,
       newInvoices,
-      markInvoicesSeen: () => setSeen(invoices.map((i) => i.monthKey))
+      markInvoicesSeen: () => setSeen(invoices.map((i) => i.monthKey)),
+      refresh: () => reload.current?.() ?? Promise.resolve()
     }),
     [child, familyKids.join(','), fam, done, absence, allNotices, issued, invoices, seen]
   );
