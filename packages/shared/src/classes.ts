@@ -33,7 +33,39 @@ export const showClasses = (s: Structure) => s !== 'solo_sezioni';
 /** Come si chiama il gruppo di bambini nei testi: "classe" o "sezione". */
 export const groupWord = (s: Structure) => (s === 'solo_sezioni' ? 'sezione' : 'classe');
 
-export interface SchoolClass { id: number; name: string; sec?: SectionId; kidIds: number[] }
+export interface SchoolClass {
+  id: number; name: string; sec?: SectionId; kidIds: number[];
+  /** Giorno della settimana (1 = lunedì … 7 = domenica) e orario "HH:MM", se la classe ha un orario fisso. */
+  day?: number; start?: string; end?: string;
+}
+
+/** Giorni della settimana, abbreviati come nei nomi delle classi. */
+export const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+export const WEEKDAY_LONG = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
+const SCHEDULE_RE = /(?:^|[\s·])(lun|mar|mer|gio|ven|sab|dom)[a-zì]*\.?\s+(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})/i;
+const hhmm = (h: string, m: string) => `${h.padStart(2, '0')}:${m}`;
+
+/**
+ * Giorno e orario di una classe. Li ricava dal nome ("Green · Kid's Box 1 · Mar 16:20-17:40"),
+ * come fa anche il database (trigger su classes), altrimenti usa i campi salvati.
+ */
+export function classSchedule(c: SchoolClass): { day: number; start: string; end: string } | null {
+  const m = SCHEDULE_RE.exec(c.name);
+  if (m) {
+    const day = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'].indexOf(m[1].toLowerCase()) + 1;
+    return { day, start: hhmm(m[2], m[3]), end: hhmm(m[4], m[5]) };
+  }
+  if (c.day && c.start && c.end) return { day: c.day, start: c.start.slice(0, 5), end: c.end.slice(0, 5) };
+  return null;
+}
+
+/** Nome della classe senza sezione iniziale e senza giorno/orario finali (es. "Kid's Box 1"). */
+export function classShortName(c: SchoolClass, sectionName?: string): string {
+  let parts = c.name.split('·').map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1 && SCHEDULE_RE.test(' ' + parts[parts.length - 1])) parts = parts.slice(0, -1);
+  if (parts.length > 1 && sectionName && parts[0].toLowerCase() === sectionName.toLowerCase()) parts = parts.slice(1);
+  return parts.join(' · ') || c.name;
+}
 /** Maestra: nella demo id inventato ("demo-…"), con l'accesso l'id utente Supabase. */
 export interface Teacher { id: string; name: string }
 /** Collegamento maestra → classe oppure maestra → bambino. */
@@ -52,7 +84,9 @@ const INITIAL: ClassesState = {
   mode: 'class',
   structure: 'sezioni_classi',
   classes: SECTION_IDS.map((sec, i) => ({
-    id: i + 1, name: SECTIONS[sec].name, sec, kidIds: INITIAL_KIDS.filter((k) => k.sec === sec).map((k) => k.id)
+    id: i + 1, name: SECTIONS[sec].name, sec, kidIds: INITIAL_KIDS.filter((k) => k.sec === sec).map((k) => k.id),
+    // Orario di esempio per l'Agenda settimanale della demo
+    day: (i % 5) + 1, start: i % 2 ? '16:30' : '15:00', end: i % 2 ? '17:30' : '16:20'
   })),
   links: [
     { teacherId: 'demo-bea', classId: 1 },
@@ -79,7 +113,9 @@ async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, 
   // La famiglia (NestApp) vede solo le classi dei propri figli: niente maestre né impostazioni.
   const none = Promise.resolve({ data: [] as { teacher_id: string; class_id: number | null; kid_id: number | null }[], error: null });
   const [c, ck, tl, p] = await Promise.all([
-    sb.from('classes').select('id, name, sec').order('id'),
+    // Giorno e orario (migrazione 20261207000003): se le colonne non ci sono ancora si leggono dal nome.
+    sb.from('classes').select('id, name, sec, day, start_time, end_time').order('id')
+      .then((r) => (r.error ? sb.from('classes').select('id, name, sec').order('id') : r)),
     sb.from('class_kids').select('class_id, kid_id'),
     role === 'family' ? none : sb.from('teacher_links').select('teacher_id, class_id, kid_id'),
     role === 'family' ? Promise.resolve({ data: null, error: null }) : sb.from('school_prefs').select('teacher_assign').eq('id', 1).maybeSingle()
@@ -90,6 +126,7 @@ async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, 
   const structure = ((st && !st.error && (st.data as { structure?: string } | null)?.structure) || 'sezioni_classi') as Structure;
   const classes: SchoolClass[] = c.data!.map((r) => ({
     id: r.id, name: r.name, sec: (r.sec ?? undefined) as SectionId | undefined,
+    ...('day' in r && r.day ? { day: r.day as number, start: (r as { start_time?: string }).start_time ?? undefined, end: (r as { end_time?: string }).end_time ?? undefined } : {}),
     kidIds: ck.data!.filter((x) => x.class_id === r.id).map((x) => x.kid_id)
   }));
   const links: TeacherLink[] = tl.data!.map((r) => ({ teacherId: r.teacher_id, classId: r.class_id ?? undefined, kidId: r.kid_id ?? undefined }));

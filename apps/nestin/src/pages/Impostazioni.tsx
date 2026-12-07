@@ -93,7 +93,7 @@ function ColloquiGenitori({ local }: { local: boolean }) {
       <h2>Colloqui: modifiche dei genitori</h2>
       <div className="muted">
         In NestApp i genitori possono spostare o annullare la propria prenotazione fino a questo numero di giorni prima del colloquio.
-        Dopo devono contattare la scuola, che può spostarla o liberarla dall’Agenda.
+        Dopo devono contattare la scuola, che può spostarla o liberarla dalla pagina Colloqui.
       </div>
       <label className="row" style={{ gap: 10, alignItems: 'center' }}>
         <span className="label">Fino a</span>

@@ -10,7 +10,7 @@ import { Modal } from './Modal';
  * Notifiche al personale di NestIN: prenotazioni, spostamenti e annullamenti dei colloqui fatti dai genitori in NestApp.
  *
  * - Le righe le crea il database (book_meeting / cancel_meeting → tabella staff_notifications), una per destinatario:
- *   Amministratori e maestra interessata, se hanno la sezione Agenda o Colloqui. Le RLS mostrano a ciascuno solo le sue.
+ *   Amministratori e maestra interessata, se hanno la sezione Colloqui o Slot colloqui. Le RLS mostrano a ciascuno solo le sue.
  * - Campanella in alto: contatore delle non lette, elenco, "segna come lette". Tutto su Supabase (tempo reale),
  *   niente nel browser.
  * - Push: le stesse notifiche arrivano sul telefono/computer anche a NestIN chiuso (Edge Function push-send).
@@ -89,7 +89,7 @@ const BellIcon = () => (
 
 /**
  * Campanella in alto con il numero di notifiche non lette. Si mostra solo al personale collegato
- * con la sezione Agenda o Colloqui (le stesse regole valgono nel database).
+ * con la sezione Colloqui o Slot colloqui (le stesse regole valgono nel database).
  */
 export function NotificationBell() {
   const cloud = useCloud();
