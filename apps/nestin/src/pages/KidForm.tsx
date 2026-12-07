@@ -1,0 +1,149 @@
+import { useState, type FormEvent } from 'react';
+import { SECTIONS, SECTION_IDS, classOfKid, etaDa, showClasses, showSections, useClasses, visibleClasses, type Kid } from '@nestin/shared';
+import { useStore, type KidDraft } from '../store';
+
+const CHI = ['Mamma', 'Papà', 'Nonna', 'Nonno', 'Tutore'];
+
+/** "Mamma · 340 000 0001" → chi e telefono (il resto del testo resta in "chi"). */
+function splitContatto(c: string | undefined): { chi: string; tel: string } {
+  const s = (c ?? '').trim();
+  if (!s || s === '—') return { chi: '', tel: '' };
+  const i = s.lastIndexOf(' · ');
+  if (i >= 0 && /\d/.test(s.slice(i + 3))) return { chi: s.slice(0, i).trim(), tel: s.slice(i + 3).trim() };
+  if (/^[\d\s+()./-]+$/.test(s)) return { chi: '', tel: s };
+  return { chi: s, tel: '' };
+}
+const joinContatto = (chi: string, tel: string): string => [chi.trim(), tel.trim()].filter(Boolean).join(' · ');
+
+/**
+ * Nuovo bambino o modifica dell'anagrafica (dentro il Modal della pagina Bambini).
+ * Serve il permesso "Inserire e modificare bambini" (pagina Permessi), controllato anche dal database.
+ */
+export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: number) => void; onCancel: () => void }) {
+  const { kids, saveKid, can } = useStore();
+  const cls = useClasses();
+  /** Fratelli: bambini che hanno già una famiglia su Supabase (stesso codice NestApp). */
+  const families = new Map<number, string[]>();
+  for (const k of kids) if (k.familyId != null && k.id !== kid?.id) families.set(k.familyId, [...(families.get(k.familyId) ?? []), k.name]);
+  const famOptions = [...families.entries()].sort((a, b) => a[1][0].localeCompare(b[1][0]));
+  const ownFamilyOnlyMe = kid?.familyId != null && !families.has(kid.familyId);
+  const c1 = splitContatto(kid?.contatto);
+  const c2 = splitContatto(kid?.contatto2);
+  const [f, setF] = useState({
+    name: kid?.name ?? '',
+    sec: kid?.sec ?? SECTION_IDS[0],
+    nascita: kid?.nascita ?? '',
+    chi1: c1.chi, tel1: c1.tel, chi2: c2.chi, tel2: c2.tel,
+    delega: kid?.delega && kid.delega !== '—' ? kid.delega : '',
+    nota: kid?.nota ?? '',
+    soloCorsi: !!kid?.soloCorsi,
+    /** Famiglia di un fratello scelta qui; null = famiglia propria (quella attuale, se è solo sua) */
+    familyId: (kid?.familyId != null && !ownFamilyOnlyMe ? kid.familyId : null) as number | null,
+    classId: kid ? classOfKid(cls, kid.id)?.id ?? null : null as number | null
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+
+  const withSections = showSections(cls.structure);
+  const classes = showClasses(cls.structure) && can('classi') ? visibleClasses(cls) : [];
+  const today = new Date().toISOString().slice(0, 10);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!f.name.trim()) { setErr('Scrivete nome e cognome del bambino.'); return; }
+    setBusy(true); setErr(null);
+    // "Famiglia propria": resta quella attuale se è solo sua, altrimenti nessuna (il codice NestApp ne crea una nuova)
+    const target = f.familyId ?? (ownFamilyOnlyMe ? kid!.familyId! : null);
+    const draft: KidDraft = {
+      id: kid?.id, name: f.name, sec: f.sec, nascita: f.nascita || undefined,
+      nota: f.nota, contatto: joinContatto(f.chi1, f.tel1), contatto2: joinContatto(f.chi2, f.tel2),
+      delega: f.delega, soloCorsi: f.soloCorsi,
+      familyId: target === (kid?.familyId ?? null) ? undefined : target
+    };
+    const r = await saveKid(draft);
+    if ('error' in r) { setErr(r.error); setBusy(false); return; }
+    // Classe: solo se cambiata (con "Solo sezioni" la classe segue la sezione da sola)
+    const before = kid ? classOfKid(cls, kid.id)?.id ?? null : null;
+    if (classes.length && f.classId !== before) {
+      if (f.classId != null) cls.setKids(f.classId, [r.id], true);
+      else if (before != null) cls.setKids(before, [r.id], false);
+    }
+    setBusy(false);
+    onSaved(r.id);
+  };
+
+  return (
+    <form className="stack" onSubmit={submit} style={{ gap: 14 }}>
+      <label>Nome e cognome
+        <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} required autoComplete="off" placeholder="es. Sofia Ricci" />
+      </label>
+      <label>Data di nascita
+        <input className="input" type="date" max={today} value={f.nascita} onChange={(e) => set('nascita', e.target.value)} />
+        <span className="muted small">{f.nascita ? `Età: ${etaDa(f.nascita)}` : kid?.eta && kid.eta !== '—' ? `Età attuale: ${kid.eta} (con la data si aggiorna da sola)` : 'Facoltativa: l’età si calcola da qui.'}</span>
+      </label>
+      {withSections && (
+        <label>Sezione
+          <select className="input" value={f.sec} onChange={(e) => set('sec', e.target.value)}>
+            {(SECTION_IDS.includes(f.sec) ? SECTION_IDS : [f.sec, ...SECTION_IDS]).map((id) => <option key={id} value={id}>{SECTIONS[id]?.name ?? id}</option>)}
+          </select>
+        </label>
+      )}
+      {classes.length > 0 && cls.structure !== 'solo_sezioni' && (
+        <label>Classe
+          <select className="input" value={f.classId ?? ''} onChange={(e) => set('classId', e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Nessuna classe</option>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+      )}
+
+      <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
+        <legend className="label" style={{ padding: 0, marginBottom: 6 }}>Contatto principale</legend>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <input className="input" style={{ flex: '1 1 140px' }} list="kid-chi" aria-label="Chi (contatto principale)" placeholder="Mamma, Papà…" value={f.chi1} onChange={(e) => set('chi1', e.target.value)} />
+          <input className="input" style={{ flex: '2 1 180px' }} type="tel" inputMode="tel" aria-label="Cellulare (contatto principale)" placeholder="Cellulare" value={f.tel1} onChange={(e) => set('tel1', e.target.value)} />
+        </div>
+        <span className="muted small">Il cellulare serve anche per mandare il codice famiglia su WhatsApp.</span>
+      </fieldset>
+      <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
+        <legend className="label" style={{ padding: 0, marginBottom: 6 }}>Secondo contatto (facoltativo)</legend>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <input className="input" style={{ flex: '1 1 140px' }} list="kid-chi" aria-label="Chi (secondo contatto)" placeholder="Papà, Mamma…" value={f.chi2} onChange={(e) => set('chi2', e.target.value)} />
+          <input className="input" style={{ flex: '2 1 180px' }} type="tel" inputMode="tel" aria-label="Cellulare (secondo contatto)" placeholder="Cellulare" value={f.tel2} onChange={(e) => set('tel2', e.target.value)} />
+        </div>
+      </fieldset>
+      <datalist id="kid-chi">{CHI.map((c) => <option key={c} value={c} />)}</datalist>
+
+      <label>Deleghe al ritiro
+        <input className="input" value={f.delega} onChange={(e) => set('delega', e.target.value)} placeholder="es. Nonna Maria, Zio Marco" />
+      </label>
+      <label>Allergie e note
+        <textarea className="input" rows={3} value={f.nota} onChange={(e) => set('nota', e.target.value)} placeholder="es. Allergia: latticini" />
+      </label>
+
+      {(famOptions.length > 0 || kid?.familyId != null) && (
+        <label>Fratelli e sorelle
+          <select className="input" value={f.familyId ?? ''} onChange={(e) => set('familyId', e.target.value ? Number(e.target.value) : null)}>
+            <option value="">{ownFamilyOnlyMe ? 'Famiglia propria (come adesso)' : 'Nessuno: famiglia propria'}</option>
+            {famOptions.map(([id, names]) => <option key={id} value={id}>Stessa famiglia di {names.join(', ')}</option>)}
+          </select>
+          <span className="muted small">Fratelli nella stessa famiglia usano lo stesso codice per NestApp.</span>
+        </label>
+      )}
+      {can('fatturazione') && (
+        <label className="row" style={{ gap: 10 }}>
+          <input type="checkbox" style={{ width: 22, height: 22 }} checked={f.soloCorsi} onChange={(e) => set('soloCorsi', e.target.checked)} />
+          <span>Iscritto solo ai corsi (in fattura niente retta di sezione)</span>
+        </label>
+      )}
+
+      {err && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{err}</div>}
+      <div className="row wrap" style={{ gap: 10, justifyContent: 'flex-end' }}>
+        <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Annulla</button>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Salvo…' : kid ? 'Salva' : 'Aggiungi bambino'}</button>
+      </div>
+    </form>
+  );
+}

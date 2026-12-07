@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { subscribeTables, supabase, useCloud, type Course, type Kid, type Payer } from '@nestin/shared';
+import { etaDa, subscribeTables, supabase, useCloud, type Course, type Kid, type Payer } from '@nestin/shared';
 
 /** Anagrafica e listino come arrivano da Supabase. */
 export interface CloudCatalog {
@@ -40,12 +40,13 @@ async function fetchCourses() {
 }
 
 async function fetchKids() {
-  const { data, error } = await supabase!.from('kids').select('id, sec, name, info, families(payer)').order('id');
+  const { data, error } = await supabase!.from('kids').select('id, sec, name, family_id, info, families(payer)').order('id');
   if (error) throw error;
   const kids: Kid[] = [];
   const payers: Record<number, Payer> = {};
-  for (const r of data as unknown as { id: number; sec: Kid['sec']; name: string; info: Partial<Kid>; families: { payer: Payer } | null }[]) {
-    kids.push({ eta: '—', nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...r.info, id: r.id, sec: r.sec, name: r.name });
+  for (const r of data as unknown as { id: number; sec: Kid['sec']; name: string; family_id: number | null; info: Partial<Kid>; families: { payer: Payer } | null }[]) {
+    const eta = r.info.nascita ? etaDa(r.info.nascita) : r.info.eta;
+    kids.push({ nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...r.info, eta: eta ?? '—', id: r.id, sec: r.sec, name: r.name, familyId: r.family_id });
     if (r.families?.payer) payers[r.id] = r.families.payer;
   }
   return { kids, payers };

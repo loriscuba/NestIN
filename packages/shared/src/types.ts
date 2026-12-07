@@ -32,6 +32,12 @@ export interface Kid {
   soloCorsi?: boolean;
   /** Aggiunto da una fattura XML del gestionale (si può rimuovere da Fatturazione) */
   importato?: boolean;
+  /** Data di nascita AAAA-MM-GG: se c'è, l'età si calcola da qui */
+  nascita?: string;
+  /** Secondo contatto (es. l'altro genitore) */
+  contatto2?: string;
+  /** Famiglia su Supabase (fratelli = stessa famiglia, stesso codice NestApp). Non sta in info. */
+  familyId?: number | null;
 }
 
 export interface Notice {

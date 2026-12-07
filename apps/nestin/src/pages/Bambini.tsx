@@ -6,11 +6,12 @@ import { FamilyCode } from '../FamilyCode';
 import { retteMonth } from './Rette';
 import { Modal } from '../Modal';
 import { VociManuali } from './PrestazioniUnaTantum';
+import { KidForm } from './KidForm';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
   const cls = useClasses();
-  const { kids, payNotices, billState, can, courses, enrollments, toggleEnroll, replaceEnroll, school, role, moveKid } = useStore();
+  const { kids, payNotices, billState, can, courses, enrollments, toggleEnroll, replaceEnroll, school, moveKid } = useStore();
   const payMonth = retteMonth(Object.keys(payNotices));
   const payMonthLabel = SCHOOL_MONTHS.find((m) => m.key === payMonth)?.label.split(' ')[0] ?? '';
   const [moveErr, setMoveErr] = useState<string | null>(null);
@@ -18,10 +19,15 @@ export function Bambini() {
   // La scheda aperta sta nella cronologia: il tasto indietro del telefono la chiude
   const location = useLocation();
   const navigate = useNavigate();
-  const selId = (location.state as { kid?: number } | null)?.kid ?? null;
+  const nav = (location.state as { kid?: number; edit?: boolean } | null) ?? {};
+  const selId = nav.kid ?? null;
+  /** Modulo aperto: nuovo bambino (senza kid) o modifica della scheda aperta */
+  const editing = nav.edit === true;
+  const canEdit = can('bambini_modifica');
   const pushed = useRef(false);
+  const editPushed = useRef(false);
   const openKid = (id: number) => {
-    if (selId === id) return;
+    if (selId === id && !editing) return;
     navigate(location.pathname, { state: { kid: id }, replace: selId !== null });
     if (selId === null) pushed.current = true;
   };
@@ -29,10 +35,29 @@ export function Bambini() {
     if (pushed.current) { pushed.current = false; navigate(-1); }
     else navigate(location.pathname, { replace: true, state: null });
   };
-  useEffect(() => { if (selId === null) pushed.current = false; }, [selId]);
+  /** Apre il modulo (nuovo bambino o modifica): il tasto indietro torna dove si era. */
+  const openEdit = (id?: number) => {
+    navigate(location.pathname, { state: { kid: id, edit: true } });
+    editPushed.current = true;
+  };
+  const closeEdit = () => {
+    if (editPushed.current) { editPushed.current = false; navigate(-1); }
+    else navigate(location.pathname, { replace: true, state: selId != null ? { kid: selId } : null });
+  };
+  const savedEdit = (id: number) => {
+    // Modifica: si torna alla scheda. Nuovo bambino: al posto del modulo si apre la sua scheda.
+    if (selId != null) { closeEdit(); return; }
+    editPushed.current = false;
+    pushed.current = true;
+    navigate(location.pathname, { replace: true, state: { kid: id } });
+  };
+  useEffect(() => { if (selId === null && !editing) pushed.current = false; }, [selId, editing]);
+  useEffect(() => { if (!editing) editPushed.current = false; }, [editing]);
   useEffect(() => { setMoveErr(null); }, [selId]);
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
-  const sel = kids.find((k) => k.id === selId);
+  const found = kids.find((k) => k.id === selId);
+  const sel = editing ? undefined : found;
+  const editKid = editing ? found : undefined;
   const mine = sel ? enrollments[sel.id] ?? [] : [];
   const preview = sel ? buildLines(sel, mine, courses, school, monthOf(DEFAULT_MONTH).label) : null;
   /** Altri bambini con almeno un corso, da cui copiare l'iscrizione (es. fratelli) */
@@ -41,7 +66,10 @@ export function Bambini() {
   return (
     <section className="kids-page">
       <div className="card" style={{ padding: 20, gap: 10 }}>
-        <label className="label" htmlFor="cerca">Cerca un bambino</label>
+        <div className="row between wrap" style={{ gap: 10 }}>
+          <label className="label" htmlFor="cerca">Cerca un bambino</label>
+          {canEdit && <button className="btn primary sm" onClick={() => openEdit()}>+ Nuovo bambino</button>}
+        </div>
         <input id="cerca" className="input" placeholder="Nome o cognome" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="kid-grid">
         {list.map((k) => (
@@ -61,6 +89,18 @@ export function Bambini() {
       </div>
 
       <Modal
+        open={editing && (selId == null || !!editKid)}
+        onClose={closeEdit}
+        labelledBy="modulo-bambino"
+        title={<span className="big" style={{ fontSize: 22 }}>{editKid ? `Modifica ${editKid.name}` : 'Nuovo bambino'}</span>}
+      >
+        {editing && canEdit && (selId == null || editKid) && (
+          <KidForm key={editKid?.id ?? 'nuovo'} kid={editKid} onSaved={savedEdit} onCancel={closeEdit} />
+        )}
+        {editing && !canEdit && <div className="muted">Il vostro ruolo non ha il permesso di inserire o modificare i bambini.</div>}
+      </Modal>
+
+      <Modal
         open={!!sel}
         onClose={closeKid}
         labelledBy="scheda-bambino"
@@ -77,7 +117,7 @@ export function Bambini() {
               <div>
                 {cls.structure === 'solo_classi' ? (
                   <div className="muted">Classe {groupName(cls, sel.sec, undefined, sel.id)} · {sel.eta}</div>
-                ) : role === 'segreteria' ? (
+                ) : canEdit ? (
                   <label className="muted row" style={{ gap: 8 }}>
                     Sezione
                     <select className="input" style={{ width: 'auto', minHeight: 36, padding: '0 10px' }} value={sel.sec}
@@ -90,8 +130,13 @@ export function Bambini() {
                 {moveErr && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{moveErr}</div>}
               </div>
             </div>
-            <div style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 12 }}><div className="label">Allergie e note</div>{sel.nota}</div>
-            <div><div className="label">Contatto principale</div>{sel.contatto}</div>
+            {canEdit && (
+              <div><button className="btn outline sm" onClick={() => openEdit(sel.id)}>Modifica dati</button></div>
+            )}
+            <div style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 12 }}><div className="label">Allergie e note</div>{sel.nota || '—'}</div>
+            {sel.nascita && <div><div className="label">Data di nascita</div>{new Date(sel.nascita + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</div>}
+            <div><div className="label">Contatto principale</div>{sel.contatto || '—'}</div>
+            {sel.contatto2 && <div><div className="label">Secondo contatto</div>{sel.contatto2}</div>}
             <div><div className="label">Deleghe al ritiro</div>{sel.delega}</div>
             <div><div className="label">Presenza oggi</div>{sel.present ? 'Presente dalle ' + sel.ingresso : 'Assente'}</div>
             <div>
