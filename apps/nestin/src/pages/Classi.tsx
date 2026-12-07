@@ -47,6 +47,22 @@ export function Classi() {
   const [newName, setNewName] = useState('');
   const [newSec, setNewSec] = useState<SectionId | ''>('');
   const sel = c.classes.find((x) => x.id === selId);
+  /** Con "sezioni con classi" la sezione del bambino è quella della sua classe: si allinea qui, non dalla scheda del bambino. */
+  const [alignMsg, setAlignMsg] = useState<string | null>(null);
+  const alignKids = async (kidIds: number[], sec: SectionId | undefined) => {
+    if (!withSec || !sec) return;
+    let err: string | null = null;
+    for (const id of kidIds) if (kids.find((k) => k.id === id)?.sec !== sec) err = (await moveKid(id, sec)) ?? err;
+    setAlignMsg(err && `Classe aggiornata, ma la sezione di alcuni bambini non è cambiata: ${err}`);
+  };
+  const addKids = (classId: number, kidIds: number[]) => {
+    c.setKids(classId, kidIds, true);
+    void alignKids(kidIds, c.classes.find((x) => x.id === classId)?.sec);
+  };
+  const changeClassSec = (classId: number, sec: SectionId | undefined) => {
+    c.setClassSec(classId, sec);
+    void alignKids(c.classes.find((x) => x.id === classId)?.kidIds ?? [], sec);
+  };
   const inClass = sel ? kids.filter((k) => sel.kidIds.includes(k.id)) : [];
   const has = (teacherId: string, link: { classId?: number; kidId?: number }) =>
     c.links.some((l) => l.teacherId === teacherId && l.classId === link.classId && l.kidId === link.kidId);
@@ -157,7 +173,7 @@ export function Classi() {
                   </label>
                   {withSec && (
                     <label className="label">Sezione
-                      <select className="input" value={sel.sec ?? ''} onChange={(e) => c.setClassSec(sel.id, (e.target.value || undefined) as SectionId | undefined)}>
+                      <select className="input" value={sel.sec ?? ''} onChange={(e) => changeClassSec(sel.id, (e.target.value || undefined) as SectionId | undefined)}>
                         {!sel.sec && <option value="">Scegli la sezione…</option>}
                         {SECTION_IDS.map((s) => <option key={s} value={s}>{SECTIONS[s].name}</option>)}
                       </select>
@@ -170,9 +186,11 @@ export function Classi() {
               )}
               {withSec && sel.sec && inClass.some((k) => k.sec !== sel.sec) && (
                 <div className="badge warn" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>
-                  Alcuni bambini di questa classe sono di un’altra sezione: {inClass.filter((k) => k.sec !== sel.sec).map((k) => k.name).join(', ')}.
+                  Alcuni bambini di questa classe sono di un’altra sezione: {inClass.filter((k) => k.sec !== sel.sec).map((k) => k.name).join(', ')}.{' '}
+                  <button className="btn outline sm" onClick={() => void alignKids(inClass.map((k) => k.id), sel.sec)}>Porta tutti in {SECTIONS[sel.sec]?.name ?? sel.sec}</button>
                 </div>
               )}
+              {alignMsg && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{alignMsg}</div>}
 
               <div className="stack" style={{ gap: 8 }}>
                 <div className="row between wrap">
@@ -227,14 +245,14 @@ export function Classi() {
                   <h2>Aggiungi bambini</h2>
                   {withSec && sel.sec && (() => {
                     const same = kids.filter((k) => k.sec === sel.sec && !sel.kidIds.includes(k.id)).map((k) => k.id);
-                    return same.length > 0 && <button className="btn outline" onClick={() => c.setKids(sel.id, same, true)}>+ Tutta la sezione {SECTIONS[sel.sec].name} ({same.length})</button>;
+                    return same.length > 0 && <button className="btn outline" onClick={() => addKids(sel.id, same)}>+ Tutta la sezione {SECTIONS[sel.sec].name} ({same.length})</button>;
                   })()}
                 </div>
                 <div className="row wrap" style={{ gap: 8 }}>
-                  {kids.filter((k) => !sel.kidIds.includes(k.id) && (!withSec || !sel.sec || k.sec === sel.sec)).map((k) => {
+                  {kids.filter((k) => !sel.kidIds.includes(k.id) && (!withSec || !sel.sec || k.sec === sel.sec || !classOfKid(c, k.id))).map((k) => {
                     const other = classOfKid(c, k.id);
                     return (
-                      <button key={k.id} className="chipkid" onClick={() => c.setKids(sel.id, [k.id], true)} title={other ? `Sposta da ${other.name}` : 'Aggiungi'}>
+                      <button key={k.id} className="chipkid" onClick={() => addKids(sel.id, [k.id])} title={other ? `Sposta da ${other.name}` : 'Aggiungi'}>
                         <b>+ {k.name}</b>
                         <span className="small muted">{other ? `ora in ${other.name}` : 'senza classe'}</span>
                       </button>
@@ -243,7 +261,7 @@ export function Classi() {
                 </div>
                 <div className="small muted">
                   Un bambino sta in una sola classe: aggiungendolo qui viene tolto dall’altra.
-                  {withSec && sel.sec && ` Qui compaiono solo i bambini della sezione ${SECTIONS[sel.sec]?.name ?? sel.sec}.`}
+                  {withSec && sel.sec && ` Qui compaiono i bambini della sezione ${SECTIONS[sel.sec]?.name ?? sel.sec} e quelli ancora senza classe: la sezione del bambino diventa quella della classe.`}
                 </div>
               </div>
               )}
