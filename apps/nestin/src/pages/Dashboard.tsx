@@ -150,8 +150,10 @@ export function Dashboard() {
         </div>
       )}
 
+      {(showCorsi || showColloqui || showGiornata || hasTodo || showMenu) && (
+      <div className="stack dash-tiles">
       {(showCorsi || showColloqui) && (
-        <div className={showCorsi && showColloqui ? 'split' : 'stack'}>
+        <div className={`dash-group ${showCorsi && showColloqui ? 'split' : 'stack'}`}>
           {showCorsi && (
             <div className="card" style={{ gap: 12 }}>
               <div className="row between wrap">
@@ -203,7 +205,7 @@ export function Dashboard() {
       )}
 
       {(showGiornata || hasTodo || showMenu) && (
-        <div className={showGiornata && (hasTodo || showMenu) ? 'split' : 'stack'}>
+        <div className={`dash-group ${showGiornata && (hasTodo || showMenu) ? 'split' : 'stack'}`}>
           {showGiornata && (
             <div className="card" style={{ gap: 16 }}>
               <h2>La giornata</h2>
@@ -215,7 +217,7 @@ export function Dashboard() {
             </div>
           )}
           {(hasTodo || showMenu) && (
-            <div className="stack">
+            <div className="dash-group stack">
               {hasTodo && (
                 <div className="card" style={{ gap: 10 }}>
                   <h2>Da fare</h2>
@@ -238,6 +240,9 @@ export function Dashboard() {
             </div>
           )}
         </div>
+      )}
+
+      </div>
       )}
 
       {!showPresenze && !hasMoney && !showCorsi && !showColloqui && !showGiornata && !hasTodo && !showMenu && (
