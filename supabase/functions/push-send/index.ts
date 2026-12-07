@@ -1,11 +1,11 @@
 // Notifiche push di NestApp ai genitori. Chiamata solo dal database (mai dal browser):
-// - action "reminders": ogni giorno (pg_cron, 18:00 ora italiana) avvisa le famiglie con un colloquio tra 2 giorni;
-// - action "status": quando la maestra conferma o rifiuta una prenotazione (trigger su meeting_slots).
+// - action "reminders" e "status": vecchie vie, non più usate dal database (dal 2026-12-07 promemoria e
+//   conferma/rifiuto passano da private.notify_family → azione "family", che scrive anche la campanella di NestApp).
 // - action "notice": nuova comunicazione dalla scuola (trigger su notices), alle famiglie a cui è rivolta.
 // - action "staff": un genitore ha prenotato, spostato o annullato un colloquio (book_meeting / cancel_meeting):
 //   manda al personale le righe di staff_notifications appena create (ids), con link al gestionale NestIN.
-// - action "family": messaggio già composto dal database (assign_meeting / release_meeting: la scuola ha fissato,
-//   spostato o annullato un colloquio) per la famiglia del bambino kidId.
+// - action "family": messaggio già composto dal database (private.notify_family: la maestra ha confermato o rifiutato,
+//   la scuola ha fissato, spostato o annullato, promemoria 2 giorni prima) per la famiglia del bambino kidId.
 // - action "public-key": restituisce la chiave pubblica VAPID all'app (è pubblica per natura).
 // Chiavi VAPID e segreto di chiamata stanno nella tabella push_settings (solo chiave di servizio).
 // Le chiavi VAPID le genera questa funzione al primo uso: la privata non esce mai dal server.
@@ -45,7 +45,8 @@ Deno.serve(async (req) => {
   }
   if (body.action === 'public-key') return json({ publicKey: vapid_public }, 200, true);
   if (req.headers.get('x-push-secret') !== cfg.data.secret) return json({ error: 'Non autorizzato.' }, 401);
-  webpush.setVapidDetails('mailto:noreply@nestapp.invalid', vapid_public!, vapid_private!);
+  // Apple (web.push.apple.com) vuole come soggetto un URL o un mailto valido: usiamo l'indirizzo dell'app.
+  webpush.setVapidDetails('https://loriscuba.github.io/NestIN/', vapid_public!, vapid_private!);
 
   /** Manda la notifica a tutti i dispositivi dell'utente; toglie le iscrizioni scadute. */
   const sendToUser = async (userId: string, payload: Record<string, string>, url: string) => {
@@ -59,7 +60,7 @@ Deno.serve(async (req) => {
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
         if (code === 404 || code === 410) await db.from('push_subscriptions').delete().eq('id', s.id);
-        else console.error('push', code, (e as Error).message);
+        else console.error('push', code, new URL(s.endpoint).host, (e as { body?: string }).body ?? '', (e as Error).message);
       }
     }
     return sent;
