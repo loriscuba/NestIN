@@ -22,7 +22,7 @@ export function Economico() {
   return (
     <section className="stack">
       <div className="grid4">
-        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Ricavi mensili</div><div className="big" style={{ fontSize: 36 }}>{eur(revenue)}</div><div className="muted small">rette di ottobre</div></div>
+        <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Ricavi mensili</div><div className="big" style={{ fontSize: 36 }}>{eur(revenue)}</div><div className="muted small">rette di un mese</div></div>
         <div className="card" style={{ padding: 22, gap: 4 }}><div className="label">Costi mensili</div><div className="big" style={{ fontSize: 36 }}>{eur(costTot)}</div><div className="muted small">personale, cucina, altro</div></div>
         <div className="card" style={{ padding: 22, gap: 4 }}>
           <div className="label">Margine</div>

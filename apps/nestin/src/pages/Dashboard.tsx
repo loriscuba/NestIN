@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import {
   BOOKING_META, MENU_WEEK, SCHEDULE, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, eur, fmtDate, invoiceDeadline, itDate, groupName, loadMeTeacher,
-  meetingsToday, num, realToday, rettaOf, slotOfTeacher, useClasses, useCloud, useMeetings
+  meetingsToday, monthOf, num, realToday, rettaOf, slotOfTeacher, useClasses, useCloud, useMeetings
 } from '@nestin/shared';
 import { useStore } from '../store';
 import { retteMonth } from './Rette';
@@ -58,7 +58,7 @@ export function Dashboard() {
   const dayNow = realToday();
   const payMonth = retteMonth(Object.keys(payNotices));
   const monthNotices = Object.values(payNotices).filter((n) => n.monthKey === payMonth);
-  const payMonthLabel = SCHOOL_MONTHS.find((m) => m.key === payMonth)?.label.split(' ')[0] ?? '';
+  const payMonthLabel = monthOf(payMonth).label.split(' ')[0];
   const dovuto = monthNotices.length ? monthNotices.reduce((a, n) => a + n.total, 0) : kids.reduce((a, k) => a + rettaOf(k), 0);
   const incassato = monthNotices.filter((n) => n.status === 'paid').reduce((a, n) => a + n.total, 0);
   const unpaid = monthNotices.filter((n) => n.status === 'sent');
