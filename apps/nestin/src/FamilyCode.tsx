@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SCHOOL, familyCodes, firstName, isAdmin, useCloud, type FamilyCodeStatus } from '@nestin/shared';
+import { SCHOOL, familyCodes, firstName, isAdmin, teachersOfKid, useClasses, useCloud, type FamilyCodeStatus } from '@nestin/shared';
 
 const NESTAPP_URL = 'https://loriscuba.github.io/NestIN/nestapp/';
 const GUIDE_URL = `${NESTAPP_URL}#/guida`;
@@ -14,7 +14,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: 'nume
 const fmt = (c: string) => (c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
 
 /**
- * Cellulare italiano dal "Contatto principale" (es. "Mamma · 340 000 0001") nel formato di wa.me (393400000001).
+ * Cellulare italiano dal "Contatto principale" (es. "Mamma · 340 000 0001") nel formato internazionale senza + (393400000001).
  * Senza un numero riconoscibile WhatsApp chiede a chi mandarlo.
  */
 export function waPhone(contatto: string | undefined): string | null {
@@ -24,28 +24,48 @@ export function waPhone(contatto: string | undefined): string | null {
   return null;
 }
 
-/** Messaggio pronto per i genitori: link che entra da solo, codice da salvare, guida all'installazione. */
-export function familyMessage(kidName: string, code: string): string {
+/** "Giulia" → "la maestra Giulia"; "Elena", "Giulia" → "le maestre Elena e Giulia"; nessuna → "la maestra". */
+export function teacherPhrase(names: string[]): string {
+  const n = names.map((x) => x.trim()).filter(Boolean);
+  if (n.length === 0) return 'la maestra';
+  if (n.length === 1) return `la maestra ${n[0]}`;
+  return `le maestre ${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}`;
+}
+
+/**
+ * Messaggio pronto per i genitori: link che entra da solo, codice da salvare, guida all'installazione.
+ * Solo emoji di un carattere (niente 1️⃣ con selettori): arrivano intere su ogni WhatsApp.
+ */
+export function familyMessage(kidName: string, code: string, teachers: string[] = []): string {
   const c = fmt(code);
   return [
-    `Ciao! Siamo ${SCHOOL.short} 🐧`,
-    `Ecco l’accesso a *NestApp*, l’app della scuola per prenotare il colloquio con la maestra di ${firstName(kidName)}.`,
+    `Ciao! Siamo ${SCHOOL.short} 👋`,
+    `Ecco l’accesso a *NestApp*, l’app della scuola per prenotare il colloquio di ${firstName(kidName)} con ${teacherPhrase(teachers)}.`,
     '',
-    `1️⃣ Aprite questo link, l’app entra da sola:`,
+    `🔗 Aprite questo link, l’app entra da sola:`,
     `${NESTAPP_URL}#/?codice=${code}`,
     '',
-    `2️⃣ Il vostro codice famiglia è: *${c}*`,
+    `🔑 Il vostro codice famiglia è: *${c}*`,
     `Salvatelo sul telefono (fissate questo messaggio o copiatelo nelle Note): serve per entrare dopo aver installato l’app o da un altro telefono.`,
     '',
-    `3️⃣ Come installare l’app e prenotare il colloquio:`,
+    `📲 Come installare l’app e prenotare il colloquio:`,
     GUIDE_URL,
     '',
     `Il codice vale per tutta la famiglia, anche sul telefono dell’altro genitore. Per favore non giratelo ad altri.`
   ].join('\n');
 }
 
+/**
+ * Link che apre WhatsApp con il messaggio scritto (l'invio lo fa chi preme "Invia").
+ * Si usa api.whatsapp.com/send e non wa.me: il reindirizzamento di wa.me rovina le emoji (arrivano come "�").
+ */
+export function waSendLink(phone: string | null, text: string): string {
+  return `https://api.whatsapp.com/send?${phone ? `phone=${phone}&` : ''}text=${encodeURIComponent(text)}`;
+}
+
 export function FamilyCode({ kidId, kidName, contatto }: { kidId: number; kidName: string; contatto?: string }) {
   const cloud = useCloud();
+  const cls = useClasses();
   const [st, setSt] = useState<FamilyCodeStatus | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -76,10 +96,10 @@ export function FamilyCode({ kidId, kidName, contatto }: { kidId: number; kidNam
     setCode(r.code);
     setSt((s) => ({ kidId, familyId: s?.familyId ?? null, createdAt: new Date().toISOString(), lastUsedAt: null }));
   };
-  const message = code ? familyMessage(kidName, code) : '';
+  const teacherNames = teachersOfKid(cls, kidId).map((id) => cls.teachers.find((t) => t.id === id)?.name ?? '').filter(Boolean);
+  const message = code ? familyMessage(kidName, code, teacherNames) : '';
   const phone = waPhone(contatto);
-  // wa.me apre WhatsApp (app o WhatsApp Web) con il messaggio scritto: l'invio lo fa chi preme "Invia".
-  const waLink = code ? `https://wa.me/${phone ?? ''}?text=${encodeURIComponent(message)}` : '';
+  const waLink = code ? waSendLink(phone, message) : '';
   const copy = async () => {
     try { await navigator.clipboard.writeText(message); setCopied(true); } catch { /* ignore */ }
   };
