@@ -1,11 +1,13 @@
 // Notifiche push di NestApp ai genitori. Chiamata solo dal database (mai dal browser):
 // - action "reminders" e "status": vecchie vie, non più usate dal database (dal 2026-12-07 promemoria e
 //   conferma/rifiuto passano da private.notify_family → azione "family", che scrive anche la campanella di NestApp).
-// - action "notice": nuova comunicazione dalla scuola (trigger su notices), alle famiglie a cui è rivolta.
+// - action "notice": nuova comunicazione dalla scuola (trigger su notices), alle famiglie a cui è rivolta;
+//   toccandola si apre la comunicazione in NestApp (#/avvisi/<id>).
 // - action "staff": un genitore ha prenotato, spostato o annullato un colloquio (book_meeting / cancel_meeting):
 //   manda al personale le righe di staff_notifications appena create (ids), con link al gestionale NestIN.
 // - action "family": messaggio già composto dal database (private.notify_family: la maestra ha confermato o rifiutato,
-//   la scuola ha fissato, spostato o annullato, promemoria 2 giorni prima) per la famiglia del bambino kidId.
+//   la scuola ha fissato, spostato o annullato, promemoria 2 giorni prima) per la famiglia del bambino kidId;
+//   "link" (es. "/") è la sezione di NestApp che si apre toccando la notifica.
 // - action "public-key": restituisce la chiave pubblica VAPID all'app (è pubblica per natura).
 // Chiavi VAPID e segreto di chiamata stanno nella tabella push_settings (solo chiave di servizio).
 // Le chiavi VAPID le genera questa funzione al primo uso: la privata non esce mai dal server.
@@ -19,7 +21,9 @@ const cors = {
 };
 const json = (body: unknown, status = 200, withCors = false) =>
   new Response(JSON.stringify(body), { status, headers: { ...(withCors ? cors : {}), 'Content-Type': 'application/json' } });
-const APP_URL = 'https://loriscuba.github.io/NestIN/nestapp/#/';
+const APP_URL = 'https://loriscuba.github.io/NestIN/nestapp/#';
+/** Solo percorsi interni dell'app ("/avvisi/12"), altrimenti la pagina iniziale. */
+const safeLink = (l: unknown) => (typeof l === 'string' && /^\/[a-z0-9/_-]*$/i.test(l) ? l : '/');
 const NESTIN_URL = 'https://loriscuba.github.io/NestIN/nestin/#';
 const fmtDate = (iso: string) =>
   new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -66,12 +70,12 @@ Deno.serve(async (req) => {
     return sent;
   };
   /** Manda la notifica a tutti i telefoni della famiglia del bambino. */
-  const sendToKid = async (kidId: number, payload: Record<string, string>) => {
+  const sendToKid = async (kidId: number, payload: Record<string, string>, link = '/') => {
     const kid = await db.from('kids').select('name, family_id').eq('id', kidId).maybeSingle();
     if (!kid.data?.family_id) return 0;
     const fam = await db.from('families').select('user_id').eq('id', kid.data.family_id).maybeSingle();
     if (!fam.data?.user_id) return 0;
-    return sendToUser(fam.data.user_id, payload, APP_URL);
+    return sendToUser(fam.data.user_id, payload, APP_URL + safeLink(link));
   };
   const first = (name: string) => name.split(' ')[0];
 
@@ -116,7 +120,7 @@ Deno.serve(async (req) => {
       if (!Number.isFinite(kidId) || !body.title || !body.body) return json({ ok: true, sent: 0 });
       return json({ ok: true, sent: await sendToKid(kidId, {
         title: String(body.title).slice(0, 80), body: String(body.body).slice(0, 300), tag: String(body.tag ?? `family-${kidId}`)
-      }) });
+      }, safeLink(body.link)) });
     }
     if (body.action === 'notice') {
       const n = await db.from('notices').select('id, title, body, target').eq('id', Number(body.noticeId)).maybeSingle();
@@ -131,7 +135,7 @@ Deno.serve(async (req) => {
         if (seen.has(k.family_id)) continue;
         seen.add(k.family_id);
         const text = String(n.data.body);
-        sent += await sendToKid(k.id, { title: String(n.data.title), body: text.length > 140 ? text.slice(0, 137) + '…' : text, tag: `notice-${n.data.id}` });
+        sent += await sendToKid(k.id, { title: String(n.data.title), body: text.length > 140 ? text.slice(0, 137) + '…' : text, tag: `notice-${n.data.id}` }, `/avvisi/${n.data.id}`);
       }
       return json({ ok: true, families: seen.size, sent });
     }

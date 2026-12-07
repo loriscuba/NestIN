@@ -139,3 +139,20 @@ export async function disablePush(): Promise<void> {
     await sub?.unsubscribe();
   } catch { /* ignore */ }
 }
+
+/**
+ * Tocco su una notifica con l'app già aperta: il service worker manda { type: 'open-url', url }
+ * e qui si passa alla pagina indicata (solo indirizzi della stessa app, cambiando l'hash del router).
+ */
+export function listenNotificationClicks(): void {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { type?: string; url?: string } | null;
+    if (!d || d.type !== 'open-url' || typeof d.url !== 'string') return;
+    try {
+      const u = new URL(d.url, window.location.href);
+      if (u.origin !== window.location.origin || u.pathname !== window.location.pathname) return;
+      if (u.hash && u.hash !== window.location.hash) window.location.hash = u.hash;
+    } catch { /* indirizzo non valido */ }
+  });
+}
