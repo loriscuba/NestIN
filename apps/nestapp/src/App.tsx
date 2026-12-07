@@ -16,6 +16,7 @@ import { PUSH_OFF_PREF, syncPush } from './push';
 import { InstallSheet } from './InstallGuide';
 import { Guida } from './pages/Guida';
 import { Impostazioni } from './pages/Impostazioni';
+import { FamilyBell } from './Notifications';
 
 /**
  * Sezioni dell'app genitori. Quali si vedono lo decide l'Amministratore in NestIN (pagina Moduli,
@@ -128,7 +129,10 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
     <Shell>
       <header className="phone-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <BrandMark height={48} />
-        <AccountMenu demo={demo} onExitDemo={onExitDemo} />
+        <div className="head-actions">
+          {!demo && <FamilyBell />}
+          <AccountMenu demo={demo} onExitDemo={onExitDemo} />
+        </div>
       </header>
       <div className="phone-hero">
         <h1>Ciao, famiglia di {firstName(child.name)}</h1>
