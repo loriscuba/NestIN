@@ -33,3 +33,16 @@ export const targetClass = (t: NoticeTarget): string => (t === 'Tutti' ? 'navy-s
 export const targetLabel = (t: NoticeTarget): string => (t === 'Tutti' ? 'Tutti' : SECTIONS[t].name);
 /** Un avviso è visibile a una sezione se è per Tutti o per quella sezione. */
 export const noticeVisibleTo = (t: NoticeTarget, sec: SectionId): boolean => t === 'Tutti' || t === sec;
+
+/** Età da data di nascita (AAAA-MM-GG): sotto i 2 anni in mesi, poi in anni. */
+export function etaDa(nascita: string | undefined, oggi: Date = new Date()): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nascita ?? '');
+  if (!m) return '—';
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  let mesi = (oggi.getFullYear() - y) * 12 + (oggi.getMonth() + 1 - mo);
+  if (oggi.getDate() < d) mesi--;
+  if (mesi < 0) return '—';
+  if (mesi < 24) return mesi === 1 ? '1 mese' : `${mesi} mesi`;
+  const anni = Math.floor(mesi / 12);
+  return `${anni} anni`;
+}

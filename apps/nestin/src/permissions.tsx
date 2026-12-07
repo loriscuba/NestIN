@@ -62,12 +62,24 @@ export const SECTIONS_MAP: Section[] = [
 ];
 
 export const CONFIGURABLE = SECTIONS_MAP.filter((s) => !s.locked);
+
+/**
+ * Azioni con un permesso proprio, dentro una sezione (pagina Permessi, sotto la sezione).
+ * Valgono solo se il ruolo vede anche la sezione. Nel database: private.can_edit_kids().
+ */
+export type ActionKey = 'bambini_modifica';
+export interface Action { key: ActionKey; parent: SectionKey; label: string; roles: Role[]; why: string }
+export const ACTIONS: Action[] = [
+  { key: 'bambini_modifica', parent: 'bambini', label: 'Inserire e modificare bambini', roles: ADMIN, why: 'Nuovo bambino e modifica dell’anagrafica: nome, nascita, sezione o classe, contatti, deleghe, allergie e note.' }
+];
+export type PermKey = SectionKey | ActionKey;
+const isAction = (key: PermKey): key is ActionKey => ACTIONS.some((a) => a.key === key);
 export const MODULES = SECTIONS_MAP.filter((s) => s.module);
 
 type Perms = Record<Role, Record<string, boolean>>;
 const DEFAULT_PERMS: Perms = {
-  segreteria: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, s.roles.includes('segreteria')])),
-  maestra: Object.fromEntries(CONFIGURABLE.map((s) => [s.key, s.roles.includes('maestra')]))
+  segreteria: Object.fromEntries([...CONFIGURABLE, ...ACTIONS].map((s) => [s.key, s.roles.includes('segreteria')])),
+  maestra: Object.fromEntries([...CONFIGURABLE, ...ACTIONS].map((s) => [s.key, s.roles.includes('maestra')]))
 };
 const DEFAULT_MODULES: Record<string, boolean> = Object.fromEntries([
   ...MODULES.map((m) => [m.key, true]),
@@ -84,9 +96,9 @@ interface PermsCtx {
   /** Sezioni visibili (scelte dall'Amministratore), per NestIN e NestApp */
   visible: VisibilityMap;
   superuser: boolean;
-  /** Il ruolo indicato vede la sezione? (modulo acceso + permesso del ruolo, o sezione riservata) */
-  canRole: (role: Role, key: SectionKey) => boolean;
-  setPerm: (role: Role, key: SectionKey, allowed: boolean) => Promise<string | null>;
+  /** Il ruolo indicato vede la sezione (modulo acceso + permesso del ruolo, o sezione riservata) o può fare l'azione? */
+  canRole: (role: Role, key: PermKey) => boolean;
+  setPerm: (role: Role, key: PermKey, allowed: boolean) => Promise<string | null>;
   setModule: (key: string, enabled: boolean) => Promise<string | null>;
   setVisible: (app: VisibilityApp, key: string, visible: boolean) => Promise<string | null>;
 }
@@ -131,7 +143,11 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   }, [live, cloud.userId]);
 
   const value = useMemo<PermsCtx>(() => {
-    const canRole = (role: Role, key: SectionKey): boolean => {
+    const canRole = (role: Role, key: PermKey): boolean => {
+      if (isAction(key)) {
+        const a = ACTIONS.find((x) => x.key === key)!;
+        return canRole(role, a.parent) && perms[role]?.[key] === true;
+      }
       const s = SECTIONS_MAP.find((x) => x.key === key);
       if (!s) return false;
       if (s.locked === 'superuser') return superuser;
@@ -145,8 +161,12 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
       setPerm: async (role, key, allowed) => {
         setPerms((p) => ({ ...p, [role]: { ...p[role], [key]: allowed } }));
         if (!live) return null;
-        const { error } = await supabase!.from('role_permissions')
-          .update({ allowed, updated_at: new Date().toISOString() }).eq('role', DB_ROLE[role]).eq('section', key);
+        const { data, error } = await supabase!.from('role_permissions')
+          .update({ allowed, updated_at: new Date().toISOString() }).eq('role', DB_ROLE[role]).eq('section', key).select('section');
+        if (!error && !data?.length) {
+          setPerms((p) => ({ ...p, [role]: { ...p[role], [key]: !allowed } }));
+          return 'Questo permesso non è ancora nel database: va eseguito l’aggiornamento SQL di Supabase.';
+        }
         if (error) { setPerms((p) => ({ ...p, [role]: { ...p[role], [key]: !allowed } })); return 'Non sono riuscito a salvare il permesso: solo l’Amministratore può cambiarlo.'; }
         return null;
       },

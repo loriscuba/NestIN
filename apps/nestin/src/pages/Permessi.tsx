@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CONFIGURABLE, ROLE_LABEL, SECTIONS_MAP, usePerms } from '../permissions';
+import { Fragment, useState } from 'react';
+import { ACTIONS, CONFIGURABLE, ROLE_LABEL, SECTIONS_MAP, usePerms, type PermKey } from '../permissions';
 import type { Role } from '../store';
 
 const ROLES: Role[] = ['segreteria', 'maestra'];
@@ -13,7 +13,7 @@ export function Permessi() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const toggle = async (role: Role, key: (typeof CONFIGURABLE)[number]['key'], on: boolean) => {
+  const toggle = async (role: Role, key: PermKey, on: boolean) => {
     setBusy(`${role}-${key}`);
     setErr(await setPerm(role, key, on));
     setBusy(null);
@@ -44,7 +44,8 @@ export function Permessi() {
                 const hidden = visible.nestin[s.key] === false;
                 const off = (s.module && modules[s.key] === false) || hidden;
                 return (
-                  <tr key={s.key} style={{ borderTop: '1px solid var(--line)', opacity: off ? 0.55 : 1 }}>
+                  <Fragment key={s.key}>
+                  <tr style={{ borderTop: '1px solid var(--line)', opacity: off ? 0.55 : 1 }}>
                     <td style={{ padding: '10px 8px 10px 0' }}>
                       <strong>{s.label}</strong>
                       {off && <div className="small muted">{hidden ? 'Nascosta in Moduli' : 'Modulo spento dal superuser'}</div>}
@@ -58,6 +59,26 @@ export function Permessi() {
                     ))}
                     <td className="muted small" style={{ padding: 8 }}>{s.why}</td>
                   </tr>
+                  {ACTIONS.filter((a) => a.parent === s.key).map((a) => (
+                    <tr key={a.key} style={{ opacity: off ? 0.55 : 1 }}>
+                      <td style={{ padding: '6px 8px 10px 18px' }}>
+                        <span className="muted">↳</span> {a.label}
+                      </td>
+                      {ROLES.map((r) => {
+                        const parentOff = perms[r][s.key] !== true;
+                        return (
+                          <td key={r} style={{ padding: 8, textAlign: 'center' }}>
+                            <input type="checkbox" style={{ width: 22, height: 22 }} checked={perms[r][a.key] === true && !parentOff}
+                              disabled={!!busy || off || parentOff} aria-label={`${a.label}: ${ROLE_LABEL[r]}`}
+                              title={parentOff ? `Serve prima la sezione ${s.label}` : undefined}
+                              onChange={(e) => void toggle(r, a.key, e.target.checked)} />
+                          </td>
+                        );
+                      })}
+                      <td className="muted small" style={{ padding: 8 }}>{a.why}</td>
+                    </tr>
+                  ))}
+                  </Fragment>
                 );
               })}
             </tbody>

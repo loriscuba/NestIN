@@ -5,15 +5,30 @@ import {
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { SECTION_IDS, billState as billStateOf, buildNotice, invoiceFromNotice, noticeKey, realToday, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type BillState, type Invoice, type PaymentNotice } from '@nestin/shared';
+import { SECTION_IDS, etaDa, billState as billStateOf, buildNotice, invoiceFromNotice, noticeKey, realToday, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type BillState, type Invoice, type PaymentNotice } from '@nestin/shared';
 import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
-import { usePerms, type SectionKey } from './permissions';
+import { usePerms, type PermKey } from './permissions';
 import { opsWrite, useOpsCloud, type NoticeAsk, type OpsData } from './opsSync';
 import { useBillingExtras, type ExtraDraft } from './extrasSync';
 import { billLines as billLinesOf, type BillingExtra, type MonthRange } from '@nestin/shared';
 
 export type Role = 'segreteria' | 'maestra';
+
+/** Campi dell'anagrafica che si inseriscono o modificano dalla pagina Bambini. */
+export interface KidDraft {
+  id?: number;
+  name: string;
+  sec: Kid['sec'];
+  nascita?: string;
+  nota: string;
+  contatto: string;
+  contatto2?: string;
+  delega: string;
+  soloCorsi?: boolean;
+  /** Stessa famiglia di un fratello (codice NestApp condiviso); null = famiglia propria */
+  familyId?: number | null;
+}
 
 const nowIngresso = (): string =>
   new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
@@ -22,7 +37,7 @@ interface Store {
   role: Role;
   setRole: (r: Role) => void;
   /** L'utente corrente vede questa sezione? (permessi del ruolo + moduli accesi) */
-  can: (key: SectionKey) => boolean;
+  can: (key: PermKey) => boolean;
   kids: Kid[];
   togglePresent: (id: number) => void;
   allPresent: (sec: Kid['sec']) => void;
@@ -89,6 +104,8 @@ interface Store {
   removeImported: (kidId: number) => Promise<void>;
   /** Solo Amministratore: sposta un bambino in un'altra sezione della scuola. Errore in italiano, oppure null. */
   moveKid: (kidId: number, sec: Kid['sec']) => Promise<string | null>;
+  /** Nuovo bambino (senza id) o modifica dell'anagrafica. Serve il permesso "Inserire e modificare bambini". */
+  saveKid: (draft: KidDraft) => Promise<{ id: number } | { error: string }>;
   /** Problema di collegamento con Supabase (null se tutto ok) */
   syncError: string | null;
 }
@@ -108,7 +125,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const cloud = useCloud();
   const role: Role = cloud.role === 'staff' ? (cloud.staffRole === 'admin' ? 'segreteria' : 'maestra') : demoRole;
   const { canRole } = usePerms();
-  const can = (key: SectionKey) => canRole(role, key);
+  const can = (key: PermKey) => canRole(role, key);
   const [kids, setKids] = useState<Kid[]>(INITIAL_KIDS);
   const [pay, setPay] = useState(INITIAL_PAY);
   const [, setReminded] = useState<Record<number, boolean>>({});
@@ -330,7 +347,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const courseIds = used.map((c) => c.id);
         const same = Object.entries(payers).find(([, p]) => p.cf && p.cf.toUpperCase() === data.payer.cf.toUpperCase());
         const existingKid = same ? kids.find((k) => k.id === Number(same[0])) : undefined;
-        const kid: Kid = existingKid ?? {
+        const kid: Kid = existingKid ? { ...existingKid } : {
           id: Math.max(1000, ...kids.map((k) => k.id)) + 1, sec: SECTION_IDS[SECTION_IDS.length - 1], name: data.payer.name, eta: '—',
           nota: '', contatto: data.payer.name, delega: '—', present: false, ingresso: '—', soloCorsi: true, importato: true
         };
@@ -345,9 +362,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (!existingKid) {
             const f = await sb.from('families').insert({ payer: data.payer }).select('id').single();
             if (f.error) throw new Error('Non sono riuscito a salvare la famiglia su Supabase: riprova.');
-            const { id, sec, name, present: _p, ingresso: _i, ...info } = kid;
-            const k = await sb.from('kids').insert({ id, sec, name, family_id: f.data.id, info });
+            const { id: _id, sec, name, present: _p, ingresso: _i, familyId: _f, ...info } = kid;
+            const k = await sb.from('kids').insert({ sec, name, family_id: f.data.id, info }).select('id').single();
             if (k.error) throw new Error('Non sono riuscito a salvare il bambino su Supabase: riprova.');
+            kid.id = k.data.id;
           }
           const e = await sb.from('enrollments').upsert(courseIds.map((c) => ({ kid_id: kid.id, course_id: c })), { ignoreDuplicates: true });
           if (e.error) throw new Error('Non sono riuscito a salvare le iscrizioni su Supabase: riprova.');
@@ -385,10 +403,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase.from('kids').update({ sec }).eq('id', kidId).select('id');
         if (error || !data?.length) {
           if (prev) setKids((ks) => ks.map((k) => (k.id === kidId ? { ...k, sec: prev } : k)));
-          return 'Non sono riuscito a spostare il bambino: solo l’Amministratore può farlo.';
+          return 'Non sono riuscito a spostare il bambino: serve il permesso "Inserire e modificare bambini".';
         }
         await reloadCatalog();
         return null;
+      },
+      saveKid: async (d) => {
+        const name = d.name.trim().replace(/\s+/g, ' ');
+        if (!name) return { error: 'Scrivete nome e cognome del bambino.' };
+        if (!can('bambini_modifica')) return { error: 'Il vostro ruolo non ha il permesso di inserire o modificare i bambini.' };
+        const prev = d.id != null ? kids.find((k) => k.id === d.id) : undefined;
+        const eta = d.nascita ? etaDa(d.nascita) : prev?.eta ?? '—';
+        const fields = {
+          nascita: d.nascita || undefined, nota: d.nota.trim(), contatto: d.contatto.trim(), contatto2: d.contatto2?.trim() || undefined,
+          delega: d.delega.trim() || '—', soloCorsi: d.soloCorsi || undefined, eta
+        };
+        const merged: Kid = prev
+          ? { ...prev, ...fields, name, sec: d.sec, familyId: d.familyId === undefined ? prev.familyId : d.familyId }
+          : { id: 0, present: false, ingresso: '—', ...fields, name, sec: d.sec, familyId: d.familyId ?? null };
+        if (cloud.role === 'staff' && supabase) {
+          const { id: _id, sec, name: _n, present: _p, ingresso: _i, familyId, ...info } = merged;
+          const row: Record<string, unknown> = { sec, name, info: JSON.parse(JSON.stringify(info)) };
+          if (d.familyId !== undefined) row.family_id = familyId ?? null;
+          const res = prev
+            ? await supabase.from('kids').update(row).eq('id', prev.id).select('id')
+            : await supabase.from('kids').insert(row).select('id');
+          if (res.error || !res.data?.length) {
+            return { error: res.error?.code === '23502'
+              ? 'Il database non è ancora aggiornato per i bambini nuovi: va eseguito l’aggiornamento SQL di Supabase.'
+              : 'Non sono riuscito a salvare il bambino su Supabase: controllate il permesso "Inserire e modificare bambini" e riprovate.' };
+          }
+          const id = res.data[0].id as number;
+          setKids((ks) => (prev ? ks.map((k) => (k.id === id ? { ...merged, id } : k)) : [...ks, { ...merged, id }]));
+          if (cloudAdmin) await reloadCatalog();
+          return { id };
+        }
+        // Demo senza server: solo in memoria.
+        const id = prev?.id ?? Math.max(0, ...kids.map((k) => k.id)) + 1;
+        setKids((ks) => (prev ? ks.map((k) => (k.id === id ? { ...merged, id } : k)) : [...ks, { ...merged, id }]));
+        return { id };
       },
       syncError: invError ?? extrasError ?? pn.syncError ?? catError ?? opsError
     }),
