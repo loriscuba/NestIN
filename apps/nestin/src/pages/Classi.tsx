@@ -23,6 +23,17 @@ export function Classi() {
     ...c.teachers.filter((t) => c.links.some((l) => l.teacherId === t.id && l.classId === x.id)).map((t) => t.name)
   ].some((t) => norm(t).includes(needle));
   const list = all.filter(matches);
+  /** Bambini della classe il cui nome corrisponde alla ricerca: si mostrano sotto la classe e si evidenziano nel dettaglio. */
+  const kidHit = (name: string) => !!needle && norm(name).includes(needle);
+  const kidsFound = (x: SchoolClass) => needle ? kids.filter((k) => x.kidIds.includes(k.id) && kidHit(k.name)) : [];
+  /** Evidenzia la parte del nome cercata (tutto il nome se gli accenti cambiano la lunghezza). */
+  const hl = (name: string) => {
+    const n = norm(name);
+    const i = n.indexOf(needle);
+    if (!needle || i < 0) return name;
+    if (n.length !== name.length) return <mark className="hit">{name}</mark>;
+    return <>{name.slice(0, i)}<mark className="hit">{name.slice(i, i + needle.length)}</mark>{name.slice(i + needle.length)}</>;
+  };
   /** Nuova sezione con le classi da associare (i bambini di quelle classi passano alla nuova sezione). */
   const [secForm, setSecForm] = useState<{ name: string; color: string; classIds: number[] } | null>(null);
   const [secMsg, setSecMsg] = useState<string | null>(null);
@@ -83,6 +94,11 @@ export function Classi() {
           {x.kidIds.length} bambini
           {c.mode === 'class' && ` · ${teachersOf(x.id).map((t) => t.name).join(', ') || 'nessuna maestra'}`}
         </span>
+        {kidsFound(x).length > 0 && (
+          <span className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+            {kidsFound(x).map((k) => <span key={k.id} className="kid-hit">🧒 {hl(k.name)}</span>)}
+          </span>
+        )}
       </span>
     </button>
   );
@@ -222,9 +238,9 @@ export function Classi() {
               <div className="stack" style={{ gap: 8 }}>
                 <h2>Bambini della {word} · {inClass.length}</h2>
                 {inClass.length === 0 && <div className="muted small">Nessun bambino: aggiungili dall’elenco qui sotto.</div>}
-                {inClass.map((k) => (
-                  <div key={k.id} className="row between wrap" style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 8 }}>
-                    <span><b>{k.name}</b> <span className="muted small">{c.structure === 'sezioni_classi' ? `${SECTIONS[k.sec]?.name ?? k.sec} · ` : ''}{k.eta}</span></span>
+                {[...inClass].sort((a, b) => Number(kidHit(b.name)) - Number(kidHit(a.name))).map((k) => (
+                  <div key={k.id} className={`row between wrap${kidHit(k.name) ? ' kid-row-hit' : ''}`} style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 8 }}>
+                    <span><b>{hl(k.name)}</b> <span className="muted small">{c.structure === 'sezioni_classi' ? `${SECTIONS[k.sec]?.name ?? k.sec} · ` : ''}{k.eta}</span></span>
                     <span className="row wrap" style={{ gap: 6 }}>
                       {c.mode === 'kid' && c.teachers.map((t) => {
                         const on = has(t.id, { kidId: k.id });
