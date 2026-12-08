@@ -28,6 +28,8 @@ export interface KidDraft {
   soloCorsi?: boolean;
   /** Stessa famiglia di un fratello (codice NestApp condiviso); null = famiglia propria */
   familyId?: number | null;
+  /** Intestatario della fattura (genitore). Se omesso resta quello di prima. */
+  payer?: Payer;
 }
 
 const nowIngresso = (): string =>
@@ -306,7 +308,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .map((k) => pn.notices[noticeKey(monthKey, k.id)]).filter(Boolean);
         if (!paid.length) return 'Nessuna famiglia selezionata ha pagato: la fattura si emette solo dopo l\'incasso.';
         const first = Math.max(lastSeq(year) + 1, school.firstNumber || 1);
-        const batch = paid.map((n, i) => invoiceFromNotice(n, first + i, school, date));
+        // Intestatario aggiornato: se il genitore è stato inserito dopo l'avviso, in fattura va quello attuale
+        const batch = paid.map((n, i) => invoiceFromNotice(payers[n.kidId]?.name?.trim() ? { ...n, payer: payers[n.kidId] } : n, first + i, school, date));
         return setInvoices((inv) => {
           const have = new Set((inv[monthKey] ?? []).map((i) => i.kidId));
           const add = batch.filter((b) => !have.has(b.kidId));
@@ -423,7 +426,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           : { id: 0, present: false, ingresso: '—', ...fields, name, sec: d.sec, familyId: d.familyId ?? null };
         if (cloud.role === 'staff' && supabase) {
           const { id: _id, sec, name: _n, present: _p, ingresso: _i, familyId, ...info } = merged;
-          const row: Record<string, unknown> = { sec, name, info: JSON.parse(JSON.stringify(info)) };
+          const payer = d.payer ?? (prev ? payers[prev.id] : undefined);
+          const row: Record<string, unknown> = { sec, name, info: JSON.parse(JSON.stringify(payer ? { ...info, payer } : info)) };
           if (d.familyId !== undefined) row.family_id = familyId ?? null;
           const res = prev
             ? await supabase.from('kids').update(row).eq('id', prev.id).select('id')
@@ -434,12 +438,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               : 'Non sono riuscito a salvare il bambino su Supabase: controllate il permesso "Inserire e modificare bambini" e riprovate.' };
           }
           const id = res.data[0].id as number;
+          if (payer) setPayers((ps) => ({ ...ps, [id]: payer }));
           setKids((ks) => (prev ? ks.map((k) => (k.id === id ? { ...merged, id } : k)) : [...ks, { ...merged, id }]));
           if (cloudAdmin) await reloadCatalog();
           return { id };
         }
         // Demo senza server: solo in memoria.
         const id = prev?.id ?? Math.max(0, ...kids.map((k) => k.id)) + 1;
+        if (d.payer) { const p = d.payer; setPayers((ps) => ({ ...ps, [id]: p })); }
         setKids((ks) => (prev ? ks.map((k) => (k.id === id ? { ...merged, id } : k)) : [...ks, { ...merged, id }]));
         return { id };
       },

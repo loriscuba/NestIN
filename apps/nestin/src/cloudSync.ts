@@ -56,10 +56,13 @@ async function fetchKids() {
   if (error) throw error;
   const kids: Kid[] = [];
   const payers: Record<number, Payer> = {};
-  for (const r of data as unknown as { id: number; sec: Kid['sec']; name: string; family_id: number | null; info: Partial<Kid>; families: { payer: Payer } | null }[]) {
-    const eta = r.info.nascita ? etaDa(r.info.nascita) : r.info.eta;
-    kids.push({ nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...r.info, eta: eta ?? '—', id: r.id, sec: r.sec, name: r.name, familyId: r.family_id });
-    if (r.families?.payer) payers[r.id] = r.families.payer;
+  for (const r of data as unknown as { id: number; sec: Kid['sec']; name: string; family_id: number | null; info: Partial<Kid> & { payer?: Payer }; families: { payer: Payer } | null }[]) {
+    // L'intestatario scritto in "Modifica dati" (kids.info.payer) vale più di quello della famiglia
+    const { payer: own, ...info } = r.info ?? {};
+    const eta = info.nascita ? etaDa(info.nascita) : info.eta;
+    kids.push({ nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...info, eta: eta ?? '—', id: r.id, sec: r.sec, name: r.name, familyId: r.family_id });
+    const payer = own?.name?.trim() ? own : r.families?.payer;
+    if (payer) payers[r.id] = payer;
   }
   return { kids, payers };
 }
