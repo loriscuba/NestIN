@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   BOOKING_META, DEMO_TEACHERS, meetingsToday, SECTIONS, SECTION_IDS, groupName, showSections, loadMeTeacher, saveMeTeacher, slotOfTeacher,
-  kidsOfTeacher, slotVisibleTo, useClasses, useCloud, useMeetings,
+  kidsOfTeacher, slotVisibleTo, useAutoConfirm, useClasses, useCloud, useMeetings,
   type BookingStatus, type Kid, type MeetingSlot, type SectionId
 } from '@nestin/shared';
 import { useStore } from '../store';
@@ -51,6 +51,7 @@ export function Agenda() {
   const TODAY = meetingsToday();
   const { kids, role } = useStore();
   const { slots, setStatus, assign, release, reschedule, error } = useMeetings();
+  const [autoConfirm] = useAutoConfirm();
   const cloud = useCloud();
   const cls = useClasses();
   const admin = role === 'segreteria';
@@ -186,7 +187,7 @@ export function Agenda() {
           </label>
           <div className="row wrap ag-counts" style={{ gap: 6 }}>
             <span className="badge ok">{count('confermato')} {count('confermato') === 1 ? 'confermato' : 'confermati'}</span>
-            <span className="badge warn">{count('attesa')} da confermare</span>
+            {(!autoConfirm || count('attesa') > 0) && <span className="badge warn">{count('attesa')} da confermare</span>}
             <span className="badge navy-soft">{count('libero') + count('rifiutato')} {count('libero') + count('rifiutato') === 1 ? 'libero' : 'liberi'}</span>
           </div>
         </div>
@@ -292,7 +293,7 @@ export function Agenda() {
         </div>
       )}
 
-      <div className="card">
+      {(!autoConfirm || pendingAll.length > 0) && <div className="card">
         <div className="row between wrap">
           <h2>Da confermare</h2>
           <span className="badge warn">{pendingAll.length}</span>
@@ -309,7 +310,7 @@ export function Agenda() {
             </span>
           </div>
         ))}
-      </div>
+      </div>}
     </section>
   );
 }

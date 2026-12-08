@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ASSIGN_MODE_LABEL, SCHOOL, STRUCTURES, showSections, useChangeDays, useClasses, type AssignMode } from '@nestin/shared';
+import { ASSIGN_MODE_LABEL, SCHOOL, STRUCTURES, showSections, useAutoConfirm, useChangeDays, useClasses, type AssignMode } from '@nestin/shared';
 import { SezioniScuola } from './SezioniScuola';
 
 const MODES: { id: AssignMode; desc: string }[] = [
@@ -81,6 +81,7 @@ export function Impostazioni() {
 /** Fino a quanti giorni prima i genitori possono modificare o annullare il colloquio in NestApp. */
 function ColloquiGenitori({ local }: { local: boolean }) {
   const [days, setDays] = useChangeDays();
+  const [autoConfirm, setAutoConfirm] = useAutoConfirm();
   const [text, setText] = useState(String(days));
   useEffect(() => setText(String(days)), [days]);
   const commit = () => {
@@ -90,7 +91,18 @@ function ColloquiGenitori({ local }: { local: boolean }) {
   };
   return (
     <div className="card">
-      <h2>Colloqui: modifiche dei genitori</h2>
+      <h2>Colloqui: prenotazioni dei genitori</h2>
+      <label className="row" style={{ gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+        <input type="checkbox" checked={!autoConfirm} onChange={(e) => setAutoConfirm(!e.target.checked)} style={{ marginTop: 3 }} />
+        <span>
+          <b>La maestra deve confermare le prenotazioni</b>
+          <div className="small muted">
+            {autoConfirm
+              ? 'Ora no: la prenotazione fatta dai genitori in NestApp è confermata subito e la famiglia riceve l’avviso di conferma. La maestra la vede già confermata in Agenda e può comunque spostarla o liberarla.'
+              : 'Ora sì: la prenotazione resta «In attesa di conferma» finché la maestra non la conferma (o rifiuta) in Agenda; poi la famiglia riceve l’avviso.'}
+          </div>
+        </span>
+      </label>
       <div className="muted">
         In NestApp i genitori possono spostare o annullare la propria prenotazione fino a questo numero di giorni prima del colloquio.
         Dopo devono contattare la scuola, che può spostarla o liberarla dalla pagina Colloqui.

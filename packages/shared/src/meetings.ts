@@ -79,11 +79,16 @@ export const DEMO_TODAY = '2026-10-02';
 export const BOOK_DAYS = 2;
 /** Predefinito; il valore vero lo sceglie l'Amministratore in Impostazioni (useChangeDays). */
 export const CHANGE_DAYS = 7;
+/** Predefinito dell'autoconferma delle prenotazioni (useAutoConfirm). */
+export const AUTO_CONFIRM = true;
 export const BOOKING_META: Record<BookingStatus, { label: string; cls: string }> = {
   attesa: { label: 'In attesa di conferma', cls: 'warn' },
   confermato: { label: 'Confermato', cls: 'ok' },
   rifiutato: { label: 'Rifiutato', cls: 'bad' }
 };
+
+/** Stato di una nuova prenotazione dei genitori: confermato con l'autoconferma, altrimenti in attesa. */
+const bookedStatus = (): BookingStatus => (autoConfirmPref.get() ? 'confermato' : 'attesa');
 
 /** Data di oggi in Italia (AAAA-MM-GG). */
 export const realToday = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
@@ -230,14 +235,14 @@ const actions = {
   /** Genitore: prenota (o sposta, liberando lo slot precedente). */
   book: (id: number, kidId: number, note?: string, fromId?: number) => {
     save((s) => s.map((x) =>
-      x.id === id ? { ...x, booking: { kidId, status: 'attesa' as const, note } } : x.id === fromId ? { ...x, booking: undefined } : x));
+      x.id === id ? { ...x, booking: { kidId, status: bookedStatus(), note } } : x.id === fromId ? { ...x, booking: undefined } : x));
     if (source === 'family') remote((sb) => sb.rpc('book_meeting', { p_slot: id, p_kid: kidId, p_note: note ?? null, p_from: fromId ?? null }));
     else remote(async (sb) => {
       if (fromId != null) {
         const r = await sb.from('meeting_slots').update({ booking_kid_id: null, booking_status: null, booking_note: null }).eq('id', fromId);
         if (r.error) return r;
       }
-      return sb.from('meeting_slots').update({ booking_kid_id: kidId, booking_status: 'attesa', booking_note: note ?? null, booked_at: new Date().toISOString() }).eq('id', id);
+      return sb.from('meeting_slots').update({ booking_kid_id: kidId, booking_status: bookedStatus(), booking_note: note ?? null, booked_at: new Date().toISOString() }).eq('id', id);
     });
   },
   /** Personale: assegna uno slot a un bambino (confermato subito) o lo sposta da fromId. */
@@ -292,35 +297,56 @@ export function slotOfTeacher(s: MeetingSlot, teacherId: string, cls: ClassesSta
 }
 
 /**
- * Fino a quanti giorni prima i genitori possono modificare o annullare (school_prefs.meeting_change_days).
- * Le famiglie lo leggono con la funzione meeting_change_days(); nella demo resta CHANGE_DAYS.
+ * Preferenze dei colloqui scelte dall'Amministratore in Impostazioni (school_prefs id=1).
+ * Le famiglie non leggono school_prefs: usano le funzioni meeting_change_days() e meeting_auto_confirm().
+ * Nella demo senza server restano i valori predefiniti.
  */
-let changeDays = CHANGE_DAYS;
-let changeBound = '';
-const changeSubs = new Set<() => void>();
-const loadChangeDays = async () => {
-  if (!supabase) return;
-  const { data, error } = await supabase.rpc('meeting_change_days');
-  if (!error && typeof data === 'number') { changeDays = data; changeSubs.forEach((l) => l()); }
-};
-export function useChangeDays(): [number, (n: number) => void] {
-  const cloud = useCloud();
-  useEffect(() => {
-    if (cloud.role === 'loading') return;
-    const key = cloud.role === 'staff' || cloud.role === 'family' ? `${cloud.role}:${cloud.userId ?? ''}` : 'local';
-    if (key === changeBound) return;
-    changeBound = key;
-    if (key === 'local') { changeDays = CHANGE_DAYS; changeSubs.forEach((l) => l()); return; }
-    void loadChangeDays();
-  }, [cloud]);
-  const v = useSyncExternalStore((l) => { changeSubs.add(l); return () => { changeSubs.delete(l); }; }, () => changeDays, () => changeDays);
-  const set = (n: number) => {
-    const val = Math.max(0, Math.min(60, Math.round(n)));
-    changeDays = val; changeSubs.forEach((l) => l());
-    if (supabase && cloud.role === 'staff') {
-      void supabase.from('school_prefs').upsert({ id: 1, meeting_change_days: val, updated_at: new Date().toISOString() })
-        .then(({ error }) => { if (error) void loadChangeDays(); });
-    }
+function schoolPref<T>(rpc: string, column: string, fallback: T, valid: (x: unknown) => x is T) {
+  let value = fallback;
+  let bound = '';
+  const subs = new Set<() => void>();
+  const emit = () => subs.forEach((l) => l());
+  const load = async () => {
+    if (!supabase) return;
+    const { data, error } = await supabase.rpc(rpc);
+    if (!error && valid(data)) { value = data; emit(); }
   };
-  return [v, set];
+  const get = () => value;
+  function use(): [T, (v: T) => void] {
+    const cloud = useCloud();
+    useEffect(() => {
+      if (cloud.role === 'loading') return;
+      const key = cloud.role === 'staff' || cloud.role === 'family' ? `${cloud.role}:${cloud.userId ?? ''}` : 'local';
+      if (key === bound) return;
+      bound = key;
+      if (key === 'local') { value = fallback; emit(); return; }
+      void load();
+    }, [cloud]);
+    const v = useSyncExternalStore((l) => { subs.add(l); return () => { subs.delete(l); }; }, get, get);
+    const set = (val: T) => {
+      value = val; emit();
+      if (supabase && cloud.role === 'staff') {
+        void supabase.from('school_prefs').upsert({ id: 1, [column]: val, updated_at: new Date().toISOString() })
+          .then(({ error }) => { if (error) void load(); });
+      }
+    };
+    return [v, set];
+  }
+  return { use, get };
 }
+
+/** Fino a quanti giorni prima i genitori possono modificare o annullare (school_prefs.meeting_change_days). */
+const changeDaysPref = schoolPref('meeting_change_days', 'meeting_change_days', CHANGE_DAYS,
+  (x): x is number => typeof x === 'number');
+export function useChangeDays(): [number, (n: number) => void] {
+  const [v, set] = changeDaysPref.use();
+  return [v, (n: number) => set(Math.max(0, Math.min(60, Math.round(n))))];
+}
+
+/**
+ * Autoconferma (school_prefs.meeting_auto_confirm): true = la prenotazione dei genitori è confermata subito,
+ * false = resta "In attesa di conferma" finché la maestra non conferma.
+ */
+const autoConfirmPref = schoolPref('meeting_auto_confirm', 'meeting_auto_confirm', AUTO_CONFIRM,
+  (x): x is boolean => typeof x === 'boolean');
+export const useAutoConfirm = (): [boolean, (v: boolean) => void] => autoConfirmPref.use();

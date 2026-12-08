@@ -1,7 +1,7 @@
 -- book_meeting con tutte le regole insieme (unisce 20261206000010_meeting_availability e 20261206000011_meeting_assign):
 -- lock per bambino, un solo colloquio attivo con la stessa maestra, prenotazione almeno 2 giorni prima,
 -- spostamento solo entro meeting_change_days (Impostazioni, predefinito 7).
--- Da riapplicare se una migrazione successiva ridefinisce book_meeting senza queste regole.
+-- Da riapplicare se una migrazione successiva ridefinisce book_meeting senza queste regole. Dal 2026-12-08 la versione attuale è in 20261208000005_meeting_auto_confirm.sql.
 create or replace function public.book_meeting(p_slot bigint, p_kid integer, p_note text default null, p_from bigint default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare s public.meeting_slots; f public.meeting_slots; moved integer := 0; days integer := public.meeting_change_days();

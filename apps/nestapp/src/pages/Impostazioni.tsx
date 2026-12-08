@@ -52,7 +52,7 @@ export function NotifySettings() {
         <h2 id="notif-h" style={{ fontSize: 20 }}>🔔 Notifiche</h2>
         {st && <span className={`badge ${STATUS[st].cls}`}>{STATUS[st].label}</span>}
       </div>
-      <div className="small muted">Promemoria 2 giorni prima del colloquio, conferma della maestra e avvisi della scuola. Valgono per questo telefono.</div>
+      <div className="small muted">Promemoria 2 giorni prima del colloquio, conferma della prenotazione e avvisi della scuola. Valgono per questo telefono.</div>
       {st === 'on' && <button className="pbtn outline" disabled={busy} onClick={turnOff}>{busy ? 'Attendere…' : 'Disattiva notifiche'}</button>}
       {st === 'off' && <button className="pbtn primary" disabled={busy} onClick={turnOn}>{busy ? 'Attivo…' : 'Attiva notifiche'}</button>}
       {st === 'ios-install' && <div className="small">Su iPhone le notifiche arrivano solo se NestApp è installata sulla schermata Home e aperta da lì: seguite la guida qui sotto.</div>}
