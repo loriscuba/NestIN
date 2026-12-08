@@ -18,6 +18,8 @@ const mese = (label: string) => label.split(' – ').map((p) => p.split(' ')[0])
 export function Rette() {
   const { child, payNotices, invoices, newInvoices, markInvoicesSeen, unseenPayKids, markPayNoticesSeen } = useStore();
   const [busy, setBusy] = useState<string | null>(null);
+  // jsPDF pronto prima del tocco: il download (o la condivisione su iPhone) parte subito.
+  useEffect(() => { void import('@nestin/shared/invoicePdf').catch(() => {}); }, []);
   const [copied, setCopied] = useState<string | null>(null);
   const [dlErr, setDlErr] = useState<string | null>(null);
   /** Dati di chi fattura (beneficiario e IBAN): da Supabase se la famiglia ha fatto l'accesso, altrimenti quelli di esempio. */

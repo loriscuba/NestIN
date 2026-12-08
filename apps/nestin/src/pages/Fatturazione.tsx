@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SECTIONS, eur2, schoolIssues, downloadErrorText, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 import { usePerms } from '../permissions';
@@ -37,6 +37,8 @@ export function Fatturazione() {
     issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices, billLines, extras, plans, payers
   } = useStore();
   const { superuser } = usePerms();
+  // Librerie PDF/XML/ZIP pronte prima del click: il download parte subito.
+  useEffect(() => { void ex().catch(() => {}); }, []);
   // Importare famiglie da una fattura XML del gestionale è riservato al superuser.
   const today = realToday();
   const [monthKey, setMonthKey] = useState(DEFAULT_MONTH);
