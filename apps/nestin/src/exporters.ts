@@ -45,7 +45,7 @@ export function invoicesCsv(invoices: Invoice[], s: SchoolBilling): Blob {
     inv.lines.map((l, i) => [
       inv.number, itDate(inv.date), itDate(inv.due), cap(inv.monthLabel), 'TD01', s.piva,
       inv.payer.cf, inv.payer.name, inv.payer.address, inv.payer.cap, inv.payer.city, inv.payer.prov, inv.payer.email,
-      inv.kidName, SECTIONS[inv.sec].name, String(i + 1), l.kind, l.desc, l.hours !== undefined ? String(l.hours).replace('.', ',') : '', '1',
+      inv.kidName, SECTIONS[inv.sec]?.name ?? inv.sec, String(i + 1), l.kind, lineDescr(l, s), l.hours !== undefined ? String(l.hours).replace('.', ',') : '', '1',
       l.amount, l.amount, 0, l.natura, l.natura === 'N4' ? ESENZIONE_RIF : BOLLO_RIF, inv.bollo, inv.total, s.iban
     ].map(csvCell).join(';'))
   );
@@ -78,6 +78,10 @@ export const xmlFileName = (inv: Invoice, s: SchoolBilling): string => `IT${code
  * Nel campo Numero va solo il progressivo (es. 1226): il Portale Azienda aggiunge da sé il sezionale
  * scelto all'import (/00), altrimenti il numero diventa 1226/00/00.
  */
+/** Descrizione della riga come nel gestionale: "PRESTAZIONE PINGU'S ENGLISH COURSE 26/27: SALDO NOVEMBRE 2026". */
+export const lineDescr = (l: Invoice['lines'][number], s: SchoolBilling): string =>
+  l.kind === 'bollo' ? 'Imposta di bollo' : `${(s.lineCode ?? 'PRESTAZIONE').trim()} ${l.desc}`.trim().toLocaleUpperCase('it-IT');
+
 /** Fattura elettronica ordinaria FPR12 (versione 1.2) verso un privato senza P. IVA. */
 export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
   const payer: Partial<Payer> = inv.payer ?? {};
@@ -87,7 +91,7 @@ export function fatturaPaXml(inv: Invoice, s: SchoolBilling): string {
   const righe = inv.lines.map((l, i) => `
       <DettaglioLinee>
         <NumeroLinea>${i + 1}</NumeroLinea>
-        <Descrizione>${t(l.desc, 1000)}</Descrizione>
+        <Descrizione>${t(lineDescr(l, s), 1000)}</Descrizione>
         <Quantita>1.00</Quantita>
         <PrezzoUnitario>${d2(l.amount)}</PrezzoUnitario>
         <PrezzoTotale>${d2(l.amount)}</PrezzoTotale>

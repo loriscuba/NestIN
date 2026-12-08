@@ -95,11 +95,19 @@ export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 export const round2 = (n: number): number => Math.round(n * 100) / 100;
 export const itDate = (iso: string): string => iso.split('-').reverse().join('/');
 
-export const DEFAULT_RETTA_TEXT = 'Retta mensile {mese} {anno} – Sezione {sezione}';
-export const DEFAULT_COURSE_TEXT = '{nome} – {mese} {anno}';
+/** Come le fatture del gestionale: "PINGU'S ENGLISH COURSE 26/27: SALDO NOVEMBRE 2026". */
+export const DEFAULT_RETTA_TEXT = 'Retta {sezione} {annoscolastico}: saldo {mese} {anno}';
+export const DEFAULT_COURSE_TEXT = '{nome} {annoscolastico}: saldo {mese} {anno}';
+export const DEFAULT_LINE_CODE = 'PRESTAZIONE';
 
-/** Riempie un testo di fattura: {nome}, {mese}, {anno}, {sezione}. */
-export function fillText(tpl: string, months: string[], vars: { nome?: string; sezione?: string }): string {
+/** Anno scolastico breve di un mese: settembre 2026 → "26/27", marzo 2027 → "26/27". */
+export const schoolYearShort = (m: Month): string => {
+  const y = m.month >= 9 ? m.year : m.year - 1;
+  return `${String(y).slice(2)}/${String(y + 1).slice(2)}`;
+};
+
+/** Riempie un testo di fattura: {nome}, {mese}, {anno}, {annoscolastico}, {sezione}, {bambino}. */
+export function fillText(tpl: string, months: string[], vars: { nome?: string; sezione?: string; bambino?: string }): string {
   const ms = (months.length ? months : [DEFAULT_MONTH]).map(monthOf);
   const first = ms[0], last = ms[ms.length - 1];
   const mese = ms.length === 1 ? MONTH_NAMES[first.month - 1] : `${MONTH_NAMES[first.month - 1]}-${MONTH_NAMES[last.month - 1]}`;
@@ -108,7 +116,9 @@ export function fillText(tpl: string, months: string[], vars: { nome?: string; s
     .replace(/\{nome\}/gi, vars.nome ?? '')
     .replace(/\{mese\}/gi, mese)
     .replace(/\{anno\}/gi, anno)
+    .replace(/\{annoscolastico\}/gi, schoolYearShort(first))
     .replace(/\{sezione\}/gi, vars.sezione ?? '')
+    .replace(/\{bambino\}/gi, vars.bambino ?? '')
     .replace(/\s{2,}/g, ' ')
     .trim();
   return ms.length > 1 ? `${out} (${ms.length} mesi)` : out;
@@ -147,11 +157,11 @@ export function buildLines(kid: Kid, courseIds: number[], courses: Course[], sch
   const n = months.length;
   const lines: InvoiceLine[] = [];
   if (n && !kid.soloCorsi) {
-    lines.push({ desc: fillText(school.rettaText || DEFAULT_RETTA_TEXT, months, { sezione: SECTIONS[kid.sec]?.name ?? kid.sec }), amount: round2(rettaOf(kid) * n), natura: 'N4', kind: 'retta', label: 'Retta' });
+    lines.push({ desc: fillText(school.rettaText || DEFAULT_RETTA_TEXT, months, { sezione: SECTIONS[kid.sec]?.name ?? kid.sec, bambino: kid.name }), amount: round2(rettaOf(kid) * n), natura: 'N4', kind: 'retta', label: 'Retta' });
   }
   if (n) {
     for (const c of courses) {
-      if (courseIds.includes(c.id)) lines.push({ desc: fillText(school.courseText || DEFAULT_COURSE_TEXT, months, { nome: c.name }), hours: c.hours, amount: round2(c.price * n), natura: 'N4', kind: 'corso', label: c.name });
+      if (courseIds.includes(c.id)) lines.push({ desc: fillText(school.courseText || DEFAULT_COURSE_TEXT, months, { nome: c.name, bambino: kid.name }), hours: c.hours, amount: round2(c.price * n), natura: 'N4', kind: 'corso', label: c.name });
     }
   }
   for (const x of extras) lines.push(extraLine(x));

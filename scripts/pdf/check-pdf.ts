@@ -43,7 +43,8 @@ const tryIt = (label: string, fn: () => unknown) => {
     if (out instanceof Blob) {
       // jsPDF non comprime: nel file si leggono i testi. Non devono comparire "undefined"/"null"/"NaN".
       pending.push(out.text().then((raw) => {
-        const bad = raw.match(/\((?:[^()]*?)\b(undefined|null|NaN)\b/);
+        // Le immagini (logo) sono dati binari: si tolgono prima di cercare i testi.
+        const bad = raw.replace(/\/Subtype \/Image[\s\S]*?endstream/g, '').match(/\((?:[^()]*?)\b(undefined|null|NaN)\b/);
         if (bad) { failed++; console.log(`ERRORE ${label}: nel PDF compare "${bad[1]}"`); } else console.log(`ok   ${label}`);
       }));
     } else console.log(`ok   ${label}`);
