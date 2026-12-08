@@ -39,6 +39,18 @@ async function fetchCourses() {
   return { courses, enrollments };
 }
 
+/** Insegnante: corsi (senza prezzi) e iscrizioni, in sola lettura, dalle funzioni staff_courses/staff_enrollments. */
+async function fetchCoursesNoPrice() {
+  const sb = supabase!;
+  const [c, e] = await Promise.all([sb.rpc('staff_courses'), sb.rpc('staff_enrollments')]);
+  if (c.error) throw c.error;
+  if (e.error) throw e.error;
+  const courses: Course[] = (c.data as Parameters<typeof courseFromRow>[0][]).map((r) => courseFromRow({ ...r, price: 0 }));
+  const enrollments: Record<number, number[]> = {};
+  for (const r of e.data as { kid_id: number; course_id: number }[]) (enrollments[r.kid_id] ??= []).push(r.course_id);
+  return { courses, enrollments };
+}
+
 async function fetchKids() {
   const { data, error } = await supabase!.from('kids').select('id, sec, name, family_id, info, families(payer)').order('id');
   if (error) throw error;
@@ -78,6 +90,8 @@ export function useCloudCatalog(
     let alive = true;
     fetchKids().then((k) => { if (alive) { apply({ kids: k.kids }); onError(null); } },
       () => onError('Supabase non risponde: non riesco a leggere i dati. Riprova tra poco.'));
+    // Corsi dei bambini (nome e orario, niente prezzi): se la funzione manca o il ruolo non può, restano vuoti.
+    fetchCoursesNoPrice().then((c) => { if (alive) apply(c); }, () => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacher, cloud.userId]);

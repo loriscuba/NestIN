@@ -29,7 +29,8 @@ export function Dashboard() {
   const menuTitle = weekday <= 5 ? 'Menù di oggi' : 'Menù di lunedì';
 
   const showPresenze = can('presenze');
-  const showCorsi = can('corsi') || can('fatturazione');
+  // L'Insegnante riceve i corsi senza prezzi (staff_courses): li vede anche lei.
+  const showCorsi = can('corsi') || can('fatturazione') || courses.length > 0;
   const showColloqui = can('agenda') || can('colloqui');
   const showGiornata = can('diario');
   const showMenu = can('pasti');
