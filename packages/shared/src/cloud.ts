@@ -329,7 +329,31 @@ export function subscribeTables(name: string, tables: string[], onChange: () => 
   let ch = sb.channel(`${name}-${Math.random().toString(36).slice(2)}`);
   for (const table of tables) ch = ch.on('postgres_changes', { event: '*', schema: 'public', table }, onChange);
   ch.subscribe();
-  return () => { void sb.removeChannel(ch); };
+  // Sul telefono l'app installata resta sospesa in background (es. si passa da WhatsApp) e il canale
+  // realtime perde i cambiamenti arrivati intanto: quando l'app torna in primo piano, o torna la rete,
+  // si rilegge. Così, per esempio, l'avviso di pagamento della notifica compare anche in Rette.
+  let last = 0;
+  const wake = () => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - last < 1500) return; // visibilitychange e focus arrivano insieme: una sola rilettura
+    last = now;
+    onChange();
+  };
+  const hasDom = typeof window !== 'undefined' && typeof document !== 'undefined';
+  if (hasDom) {
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('online', wake);
+  }
+  return () => {
+    void sb.removeChannel(ch);
+    if (hasDom) {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('online', wake);
+    }
+  };
 }
 
 /** Messaggio d'errore in italiano scritto dalla funzione nel corpo della risposta. */
