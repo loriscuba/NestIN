@@ -24,6 +24,8 @@ export function LoginScreen({ onDemo }: { onDemo: () => void }) {
     return () => { alive = false; };
   }, [cloud.role]);
   const offline = !cloudConfigured || reachable === false || (!!cloud.error && cloud.role === 'local');
+  /** Indirizzo con ?demo (es. …/nestin/?demo): per le presentazioni si può entrare nella demo anche con il server attivo. */
+  const askDemo = typeof window !== 'undefined' && /[?&]demo(=|&|$)/.test(window.location.search);
   const enterDemo = () => { setDemoMode(true); onDemo(); };
 
   return (
@@ -53,10 +55,10 @@ export function LoginScreen({ onDemo }: { onDemo: () => void }) {
             <Login who="gestore" />
           </>
         ) : null}
-        {offline && cloud.role !== 'loading' && (
+        {(offline || askDemo) && cloud.role !== 'loading' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
             <div className="muted small">
-              {cloudConfigured ? 'Il server non risponde. Puoi provare la demo con dati di esempio: niente viene salvato.' : 'Collegamento al server non configurato in questa versione.'}
+              {askDemo && !offline ? 'Demo per le presentazioni, con dati di esempio inventati: niente viene salvato.' : cloudConfigured ? 'Il server non risponde. Puoi provare la demo con dati di esempio: niente viene salvato.' : 'Collegamento al server non configurato in questa versione.'}
             </div>
             <button className="btn outline" onClick={enterDemo}>Entra in modalità demo</button>
           </div>

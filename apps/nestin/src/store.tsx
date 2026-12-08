@@ -163,9 +163,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Personale collegato: presenze, diario, pasti, rette, comunicazioni e costi stanno su Supabase. */
   const live = useOpsCloud(applyOps, setOpsError);
   /** Scrive su Supabase; se non riesce lo dice (la rilettura in tempo reale riallinea lo schermo). */
-  const save = (p: PromiseLike<{ error: unknown }>, what: string) => {
+  const save = (write: () => PromiseLike<{ error: unknown }>, what: string) => {
     if (!live) return;
-    Promise.resolve(p).then((r) => setOpsError(r.error ? `Non sono riuscito a salvare ${what} su Supabase: forse il tuo ruolo non ha questa sezione.` : null),
+    Promise.resolve(write()).then((r) => setOpsError(r.error ? `Non sono riuscito a salvare ${what} su Supabase: forse il tuo ruolo non ha questa sezione.` : null),
       () => setOpsError(`Non sono riuscito a salvare ${what} su Supabase: riprova.`));
   };
   /** Costo pasto e costi mensili: si salvano mezzo secondo dopo l'ultima modifica. */
@@ -173,7 +173,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const saveLater = (key: 'meal_cost' | 'costs', section: string, value: unknown) => {
     if (!live) return;
     clearTimeout(debounce.current[key]);
-    debounce.current[key] = setTimeout(() => save(opsWrite.setting(key, section, value), 'il valore'), 500);
+    debounce.current[key] = setTimeout(() => save(() => opsWrite.setting(key, section, value), 'il valore'), 500);
   };
   const kidsView = useMemo(
     () => (att ? kids.map((k) => ({ ...k, present: att[k.id]?.present ?? false, ingresso: att[k.id]?.ingresso ?? '—' })) : kids),
@@ -215,7 +215,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const present = !att[id]?.present;
           const row = { present, ingresso: present ? nowIngresso() : '—' };
           setAtt({ ...att, [id]: row });
-          save(opsWrite.attendance([{ kid_id: id, ...row }]), 'la presenza');
+          save(() => opsWrite.attendance([{ kid_id: id, ...row }]), 'la presenza');
           return;
         }
         setKids((ks) => ks.map((k) => (k.id === id ? { ...k, present: !k.present, ingresso: !k.present ? '08:45' : '—' } : k)));
@@ -225,32 +225,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const rows = kidsView.filter((k) => k.sec === sec && !k.present).map((k) => ({ kid_id: k.id, present: true, ingresso: nowIngresso() }));
           if (!rows.length) return;
           setAtt({ ...att, ...Object.fromEntries(rows.map((r) => [r.kid_id, { present: true, ingresso: r.ingresso }])) });
-          save(opsWrite.attendance(rows), 'le presenze');
+          save(() => opsWrite.attendance(rows), 'le presenze');
           return;
         }
         setKids((ks) => ks.map((k) => (k.sec === sec && !k.present ? { ...k, present: true, ingresso: '08:45' } : k)));
       },
       pay,
-      attGen, genAtt: () => { setAttGen(true); save(opsWrite.setting('attestazioni', 'rette', true), 'le attestazioni'); },
+      attGen, genAtt: () => { setAttGen(true); save(() => opsWrite.setting('attestazioni', 'rette', true), 'le attestazioni'); },
       absMon, toggleAbsMon: (id) => {
         const absent = !absMon[id];
         setAbsMon((a) => ({ ...a, [id]: absent }));
-        save(opsWrite.mealAbsence(id, absent), "l'assenza");
+        save(() => opsWrite.mealAbsence(id, absent), "l'assenza");
       },
       costoPasto, setCostoPasto: (v) => { setCostoPasto(v); saveLater('meal_cost', 'pasti', v); },
       costi, setCosto: (k, v) => { const next = { ...costi, [k]: v }; setCosti(next); saveLater('costs', 'economico', next); },
       notices,
       sendNotice: (title, body, target, ask) => {
-        if (live) { save(opsWrite.notice(title, body, target, ask), 'la comunicazione'); return; }
+        if (live) { save(() => opsWrite.notice(title, body, target, ask), 'la comunicazione'); return; }
         setNotices((n) => [{ id: Date.now(), title, body, target, date: DEMO_DATE_SHORT, fresh: true, action: ask?.action, doneLabel: ask?.done, replies: 0 }, ...n]);
       },
       deleteNotice: (id) => {
-        if (live) { save(opsWrite.noticeDelete(id), 'la cancellazione'); return; }
+        if (live) { save(() => opsWrite.noticeDelete(id), 'la cancellazione'); return; }
         setNotices((n) => n.filter((x) => x.id !== id));
       },
       diary,
       addDiary: (kidId, text) => {
-        if (live) { save(opsWrite.diaryAdd(kidId, text), "l'annotazione"); return; }
+        if (live) { save(() => opsWrite.diaryAdd(kidId, text), "l'annotazione"); return; }
         setDiary((d) => ({ ...d, [kidId]: [...(d[kidId] ?? []), { time: '14:30', text }] }));
       },
       diaryFlags,
@@ -258,7 +258,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const cur = diaryFlags[kidId] ?? { cacca: false, nanna: false };
         const next = { ...cur, [flag]: !cur[flag] };
         setDiaryFlags((f) => ({ ...f, [kidId]: next }));
-        save(opsWrite.diaryFlags(kidId, next), 'il diario');
+        save(() => opsWrite.diaryFlags(kidId, next), 'il diario');
       },
       courses,
       saveCourse: (c) => setCourses((cs) => (cs.some((x) => x.id === c.id) ? cs.map((x) => (x.id === c.id ? c : x)) : [...cs, c])),
