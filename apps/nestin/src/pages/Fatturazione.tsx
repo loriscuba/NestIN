@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nestin/shared';
+import { SECTIONS, eur2, schoolIssues, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 import { usePerms } from '../permissions';
 import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
 import { parseFatturaXml } from '../importXml';
 import { invoicesPayerIssues } from '../fatturaPaCheck';
 import {
-  BILL_STATE_META, BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, visibleMonths, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
+  BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, visibleMonths, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
   type BillState, type Invoice, type InvoiceLine, type PaymentNotice
 } from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
@@ -15,7 +15,17 @@ const ex = () => import('../exporters');
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const small = { padding: '0 14px', fontSize: 14 } as const;
 
-interface Row { kidId: number; name: string; sec: string; lines: InvoiceLine[]; total: number; state: BillState; notice?: PaymentNotice; inv?: Invoice }
+/** Data (AAAA-MM-GG) a Roma di un istante ISO. */
+const romeDate = (iso: string): string => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+const ddmm = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+const daysBetween = (from: string, to: string): number => {
+  const t = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+  return Math.round((t(to) - t(from)) / 86400000);
+};
+const giorni = (n: number): string => (n === 1 ? '1 giorno' : `${n} giorni`);
+type Filter = 'tutte' | 'todo' | 'attesa' | 'pagate';
+
+interface Row { kidId: number; name: string; parent?: string; sec: string; lines: InvoiceLine[]; total: number; state: BillState; notice?: PaymentNotice; inv?: Invoice }
 
 /**
  * Fatturazione di P.E. Savona SRL: la fattura si emette solo DOPO l'incasso.
@@ -24,7 +34,7 @@ interface Row { kidId: number; name: string; sec: string; lines: InvoiceLine[]; 
 export function Fatturazione() {
   const {
     kids, courses, enrollments, school, setSchool, invoices, payNotices, billState, createNotices, setNoticesPaid, removeNotices,
-    issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices, billLines, extras, plans
+    issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices, billLines, extras, plans, payers
   } = useStore();
   const { superuser } = usePerms();
   // Importare famiglie da una fattura XML del gestionale è riservato al superuser.
@@ -34,6 +44,7 @@ export function Fatturazione() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showSchool, setShowSchool] = useState(false);
   const [sel, setSel] = useState<number[]>([]);
+  const [filter, setFilter] = useState<Filter>('tutte');
   const [paidOn, setPaidOn] = useState(today);
   const [invDate, setInvDate] = useState(today);
   const [exportDate, setExportDate] = useState('tutte');
@@ -56,16 +67,17 @@ export function Fatturazione() {
       const inv = issued.find((i) => i.kidId === k.id);
       const notice = payNotices[noticeKey(monthKey, k.id)];
       const state = billState(monthKey, k.id);
-      if (inv) return { kidId: k.id, name: k.name, sec: k.sec, lines: inv.lines, total: inv.total, state, notice, inv };
-      if (notice) return { kidId: k.id, name: k.name, sec: k.sec, lines: notice.lines, total: notice.total, state, notice };
+      const parent = (inv?.payer?.name || notice?.payer?.name || payers[k.id]?.name || '').trim() || undefined;
+      if (inv) return { kidId: k.id, name: k.name, parent, sec: k.sec, lines: inv.lines, total: inv.total, state, notice, inv };
+      if (notice) return { kidId: k.id, name: k.name, parent, sec: k.sec, lines: notice.lines, total: notice.total, state, notice };
       const b = billLines(monthKey, k.id);
-      return { kidId: k.id, name: k.name, sec: k.sec, lines: b.lines, total: b.total, state };
+      return { kidId: k.id, name: k.name, parent, sec: k.sec, lines: b.lines, total: b.total, state };
     });
     // Fatture di bambini non più in elenco: restano visibili.
-    for (const inv of issued) if (!out.some((r) => r.kidId === inv.kidId)) out.push({ kidId: inv.kidId, name: inv.kidName, sec: inv.sec, lines: inv.lines, total: inv.total, state: 'invoiced', inv });
+    for (const inv of issued) if (!out.some((r) => r.kidId === inv.kidId)) out.push({ kidId: inv.kidId, name: inv.kidName, parent: inv.payer?.name || undefined, sec: inv.sec, lines: inv.lines, total: inv.total, state: 'invoiced', inv });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kids, issued, payNotices, monthKey, enrollments, courses, school, month.label, billState, extras, plans]);
+  }, [kids, issued, payNotices, monthKey, enrollments, courses, school, month.label, billState, extras, plans, payers]);
 
   const of = (st: BillState) => rows.filter((r) => r.state === st && r.total > 0);
   const todo = of('todo'), sent = of('sent'), paid = of('paid'), done = of('invoiced');
@@ -94,6 +106,31 @@ export function Fatturazione() {
   const pick = (st: BillState | 'all' | 'none') => setSel(st === 'none' ? [] : rows.filter((r) => r.total > 0 && (st === 'all' || r.state === st)).map((r) => r.kidId));
   const noticePdf = async (list: PaymentNotice[], name: string) => { const e = await ex(); e.download(e.noticesPdf(list, school), name); };
 
+  // Contatori del mese: avvisate = con avviso (anche già pagate/fatturate), pagate = bonifico arrivato.
+  const avvisate = rows.filter((r) => r.notice || r.state === 'invoiced');
+  const pagate = rows.filter((r) => r.state === 'paid' || r.state === 'invoiced');
+  const inAttesa = rows.filter((r) => r.state === 'sent');
+  const scaduti = inAttesa.filter((r) => r.notice && r.notice.due < today);
+  const shown = filter === 'tutte' ? rows
+    : filter === 'todo' ? rows.filter((r) => r.state === 'todo' && r.total > 0)
+    : filter === 'pagate' ? pagate
+    // In attesa di bonifico: prima chi aspetta da più tempo.
+    : [...inAttesa].sort((a, b) => (a.notice?.sentAt ?? '').localeCompare(b.notice?.sentAt ?? ''));
+  /** Stato a colpo d'occhio: Da avvisare (grigio) · Avvisata il gg/mm (giallo, rosso se scaduta) · Pagata il gg/mm (verde) · fatturata (blu). */
+  const statusOf = (r: Row): { label: string; cls: string } | null => {
+    const n = r.notice;
+    if (r.state === 'invoiced') return { label: n?.paidOn ? `Pagata il ${ddmm(n.paidOn)} · fatturata` : 'Fattura emessa', cls: 'info' };
+    if (r.state === 'paid') return { label: n?.paidOn ? `Pagata il ${ddmm(n.paidOn)}` : 'Pagata', cls: 'ok' };
+    if (r.state === 'sent') return { label: n ? `Avvisata il ${ddmm(romeDate(n.sentAt))}` : 'Avvisata', cls: n && n.due < today ? 'bad' : 'warn' };
+    return r.total > 0 ? { label: 'Da avvisare', cls: 'navy-soft' } : null;
+  };
+  const filters: { id: Filter; label: string; n: number }[] = [
+    { id: 'tutte', label: 'Tutte', n: rows.length },
+    { id: 'todo', label: 'Da avvisare', n: todo.length },
+    { id: 'attesa', label: 'In attesa di bonifico', n: inAttesa.length },
+    { id: 'pagate', label: 'Pagate', n: pagate.length }
+  ];
+
   const cols = '36px minmax(0,2.4fr) minmax(0,2.4fr) minmax(0,1fr) minmax(0,2fr) minmax(0,1.6fr)';
 
   return (
@@ -103,7 +140,7 @@ export function Fatturazione() {
         <div className="row between wrap">
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
             Mese
-            <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => { setMonthKey(e.target.value); setSel([]); setMsg(null); setExportDate('tutte'); }}>
+            <select className="input" style={{ width: 'auto' }} value={monthKey} onChange={(e) => { setMonthKey(e.target.value); setSel([]); setMsg(null); setExportDate('tutte'); setFilter('tutte'); }}>
               {monthChoices.map((m) => <option key={m.key} value={m.key}>{cap(m.label)}{invoices[m.key]?.length ? ` · ${invoices[m.key].length} fatture` : ''}</option>)}
             </select>
           </label>
@@ -175,7 +212,14 @@ export function Fatturazione() {
 
       <div className="card">
         <div className="row between wrap">
-          <h2>Famiglie di {month.label}</h2>
+          <div className="stack" style={{ gap: 4 }}>
+            <h2>Famiglie di {month.label}</h2>
+            <div className="row wrap" style={{ gap: 8, fontWeight: 700 }} aria-label="Riepilogo del mese">
+              <span className="badge warn">{avvisate.length} avvisate</span>
+              <span className="badge ok">{pagate.length} pagate</span>
+              <span className={`badge ${scaduti.length ? 'bad' : 'navy-soft'}`}>{inAttesa.length} in attesa{scaduti.length ? ` · ${scaduti.length} scadut${scaduti.length === 1 ? 'o' : 'i'}` : ''}</span>
+            </div>
+          </div>
           <div className="row wrap small" style={{ gap: 6 }}>
             <span className="muted">Seleziona:</span>
             <button className="btn ghost" style={small} onClick={() => pick('sent')}>avvisati</button>
@@ -183,6 +227,13 @@ export function Fatturazione() {
             <button className="btn ghost" style={small} onClick={() => pick('all')}>tutti</button>
             <button className="btn ghost" style={small} onClick={() => pick('none')}>nessuno</button>
           </div>
+        </div>
+        <div className="ws-chips" role="tablist" aria-label="Filtra le famiglie">
+          {filters.map((f) => (
+            <button key={f.id} role="tab" aria-selected={filter === f.id} className={`chip${filter === f.id ? ' on' : ''}`} onClick={() => { setFilter(f.id); setSel([]); }}>
+              {f.label} <span className="muted">{f.n}</span>
+            </button>
+          ))}
         </div>
         {sel.length > 0 && (
           <div className="row wrap" style={{ gap: 10, padding: '12px 14px', borderRadius: 12, background: 'var(--cream)' }}>
@@ -213,23 +264,34 @@ export function Fatturazione() {
           </div>
         )}
         <div className="table-head" style={{ gridTemplateColumns: cols }}><span /><span>Famiglia</span><span>Voci</span><span>Importo</span><span>Stato</span><span /></div>
-        {rows.map((r) => {
+        {!shown.length && <div className="muted small" style={{ padding: '14px 0' }}>{filter === 'attesa' ? 'Nessuna famiglia in attesa di bonifico.' : 'Nessuna famiglia in questo elenco.'}</div>}
+        {shown.map((r) => {
           const n = r.notice;
           const late = r.state === 'sent' && n && n.due < today;
           const deadline = r.state === 'paid' && n?.paidOn ? invoiceDeadline(n.paidOn) : null;
+          const st = statusOf(r);
+          const dim = r.total > 0 ? 1 : 0.55;
           return (
-            <div key={r.kidId} className="table-row" style={{ gridTemplateColumns: cols, opacity: r.total > 0 ? 1 : 0.55 }}>
+            <div key={r.kidId} className="table-row" style={{ gridTemplateColumns: cols }}>
               <span>{r.total > 0 && <input type="checkbox" aria-label={`Seleziona ${r.name}`} checked={sel.includes(r.kidId)} onChange={() => toggle(r.kidId)} style={{ width: 20, height: 20 }} />}</span>
+              {/* I nomi restano sempre ben leggibili, anche nelle righe senza importo. */}
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <b>Famiglia {lastName(r.name)}</b>
-                <span className="muted small">{r.name} · {SECTIONS[r.sec as keyof typeof SECTIONS]?.name ?? r.sec}{r.inv ? ` · n. ${r.inv.number} del ${itDate(r.inv.date)}` : ''}</span>
+                <b>{r.name}</b>
+                <span className="small">{r.parent ? <>Genitore: <b>{r.parent}</b></> : <span className="muted">Genitore non inserito</span>}</span>
+                <span className="muted small">{SECTIONS[r.sec as keyof typeof SECTIONS]?.name ?? r.sec}{r.inv ? ` · n. ${r.inv.number} del ${itDate(r.inv.date)}` : ''}</span>
               </span>
-              <span className="small">{r.lines.length ? r.lines.map((l) => (l.kind === 'retta' ? 'Retta' : l.kind === 'bollo' ? 'Bollo' : l.label ?? l.desc.split(' – ')[0])).join(', ') : <span className="muted">Niente da pagare</span>}</span>
-              <b>{eur2(r.total)}</b>
+              <span className="small" style={{ opacity: dim }}>{r.lines.length ? r.lines.map((l) => (l.kind === 'retta' ? 'Retta' : l.kind === 'bollo' ? 'Bollo' : l.label ?? l.desc.split(' – ')[0])).join(', ') : <span className="muted">Niente da pagare</span>}</span>
+              <b style={{ opacity: dim }}>{eur2(r.total)}</b>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
-                {r.total > 0 || r.state !== 'todo' ? <span className={`badge ${late ? 'bad' : BILL_STATE_META[r.state].cls}`}>{late ? 'Avviso scaduto' : BILL_STATE_META[r.state].label}</span> : null}
-                {r.state === 'sent' && n && <span className="muted small">Scadenza {itDate(n.due)}{n.remindedAt ? ' · promemoria inviato' : ''}</span>}
-                {r.state === 'paid' && n?.paidOn && <span className="small" style={{ color: deadline && deadline < today ? 'var(--bad-fg)' : 'var(--muted)' }}>Pagato il {itDate(n.paidOn)} · fattura entro ven {itDate(deadline!)}</span>}
+                {st ? <span className={`badge ${st.cls}`}>{st.label}</span> : <span className="muted small">Niente da pagare</span>}
+                {r.state === 'sent' && n && (
+                  <span className="small" style={{ color: late ? 'var(--bad-fg)' : 'var(--muted)', fontWeight: late ? 700 : 400 }}>
+                    {daysBetween(romeDate(n.sentAt), today) > 0 ? `In attesa da ${giorni(daysBetween(romeDate(n.sentAt), today))}` : 'Avvisata oggi'}
+                    {late ? ` · scaduta il ${itDate(n.due)} (${giorni(daysBetween(n.due, today))} fa)` : ` · scadenza ${itDate(n.due)}`}
+                    {n.remindedAt ? ' · promemoria inviato' : ''}
+                  </span>
+                )}
+                {r.state === 'paid' && n?.paidOn && <span className="small" style={{ color: deadline && deadline < today ? 'var(--bad-fg)' : 'var(--muted)' }}>Fattura entro ven {itDate(deadline!)}</span>}
               </span>
               <span className="row" style={{ gap: 6, justifySelf: 'end', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 {r.state === 'todo' && r.total > 0 && <button className="btn outline" style={small} disabled={!!busy} onClick={() => run('one', () => createNotices(monthKey, [r.kidId]))}>Crea avviso</button>}
