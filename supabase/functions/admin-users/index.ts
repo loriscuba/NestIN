@@ -215,13 +215,26 @@ Deno.serve(async (req) => {
 
       case 'resetPassword': {
         if (!userId) return fail('Utente mancante.');
+        // Solo il superuser vede la password provvisoria (una volta, nella risposta: non si salva da nessuna parte).
+        // Gli altri Amministratori non la vedono: alla persona arriva l'email per scegliersene una nuova.
+        if (!iAmSuperuser) {
+          const t = await db.from('staff').select('email').eq('user_id', userId).maybeSingle();
+          const email = t.data?.email?.trim();
+          if (!email) return fail('Questo utente non ha un’email: chiedi al superuser una password provvisoria.');
+          const redirectTo = typeof body.redirectTo === 'string' && /^https:\/\//.test(body.redirectTo) ? body.redirectTo : undefined;
+          const sent = await db.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo } : undefined);
+          if (sent.error) return fail(`Non riesco a mandare l’email: ${sent.error.message}`, 502);
+          return reply({ users: await list(), emailSent: email });
+        }
         const password = tempPassword();
         const { error } = await db.auth.admin.updateUserById(userId, { password });
         if (error) throw error;
         // Dopo la nuova password (il trigger sul cambio password toglie il flag): va cambiata al primo accesso.
         const flag = await db.from('staff').update({ must_change_password: true, updated_at: new Date().toISOString() }).eq('user_id', userId);
         if (flag.error) throw flag.error;
-        return reply({ users: await list(), password });
+        return new Response(JSON.stringify({ users: await list(), password }), {
+          status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
       }
 
       default:

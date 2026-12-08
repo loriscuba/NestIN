@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { STAFF_ROLE_LABEL, cloudConfigured, staffAdmin, useCloud, type StaffRole, type StaffUser } from '@nestin/shared';
 import { Link } from 'react-router-dom';
 import { Modal } from '../Modal';
@@ -9,7 +9,7 @@ export function Utenti() {
   const admin = cloud.role === 'staff' && cloud.staffRole === 'admin';
   return (
     <div className="stack">
-      {admin ? <UserAdmin myId={cloud.userId!} /> : (
+      {admin ? <UserAdmin myId={cloud.userId!} superuser={cloud.superuser === true} /> : (
         <div className="card sun">
           <strong>Accedi come Amministratore per gestire gli utenti</strong>
           <div className="muted">
@@ -85,13 +85,21 @@ function CheckHint({ c, okText }: { c: Check; okText: string }) {
   return <span className="small" role="alert" style={{ display: 'block', marginTop: 4, color: 'var(--bad-fg)', fontWeight: 600 }}>{c.msg}</span>;
 }
 
-function UserAdmin({ myId }: { myId: string }) {
+function UserAdmin({ myId, superuser }: { myId: string; superuser: boolean }) {
   const [users, setUsers] = useState<StaffUser[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   /** Password provvisoria appena generata, da comunicare alla persona. */
   const [secret, setSecret] = useState<{ who: string; password: string } | null>(null);
   const [form, setForm] = useState({ name: '', username: '', email: '', role: 'teacher' as StaffRole });
+  /**
+   * "Nuova password" (solo superuser): la password provvisoria si vede nella riga dell'utente, una volta sola.
+   * Resta solo in memoria in questa pagina: non si salva e sparisce con "Nascondi" o lasciando la pagina.
+   */
+  const [rowPw, setRowPw] = useState<{ userId: string; password: string } | null>(null);
+  /** "Nuova password" da un Amministratore non superuser: email mandata alla persona. */
+  const [rowMail, setRowMail] = useState<{ userId: string; email: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   /** Utente in modifica nella finestra "Modifica utente". */
   const [edit, setEdit] = useState<StaffUser | null>(null);
 
@@ -105,6 +113,20 @@ function UserAdmin({ myId }: { myId: string }) {
     return true;
   };
   useEffect(() => { void run('list', { action: 'list' }); }, []);
+
+  const newPassword = async (u: StaffUser) => {
+    setRowPw(null); setRowMail(null); setCopied(false);
+    setBusy(`pw-${u.user_id}`); setErr(null);
+    const r = await staffAdmin({ action: 'resetPassword', userId: u.user_id, redirectTo: window.location.origin + window.location.pathname });
+    setBusy(null);
+    if (r.error) { setErr(r.error); return; }
+    if (r.users) setUsers(r.users);
+    if (r.password && superuser) setRowPw({ userId: u.user_id, password: r.password });
+    else if (r.emailSent) setRowMail({ userId: u.user_id, email: r.emailSent });
+  };
+  const copy = async (pw: string) => {
+    try { await navigator.clipboard.writeText(pw); setCopied(true); } catch { setCopied(false); }
+  };
 
   const live = useLiveCheck(form.email, form.username);
   const create = async (e: FormEvent) => {
@@ -140,8 +162,8 @@ function UserAdmin({ myId }: { myId: string }) {
                   /** Il superuser lo modifica solo lui stesso (e ruolo/stato mai): lo impone anche il server. */
                   const su = !!u.is_superuser;
                   const locked = su && !me;
-                  return (
-                    <tr key={u.user_id} style={{ borderTop: '1px solid var(--line)', opacity: u.active ? 1 : 0.6 }}>
+                  const row = (
+                    <tr style={{ borderTop: '1px solid var(--line)', opacity: u.active ? 1 : 0.6 }}>
                       <td style={{ padding: '10px 8px 10px 0' }}><strong>{u.name || '—'}</strong>{me && <span className="muted"> (tu)</span>}{su && <span className="badge navy-soft" style={{ marginLeft: 6 }}>Superuser</span>}</td>
                       <td style={{ padding: '10px 8px' }}>{u.username ?? <span className="muted">—</span>}</td>
                       <td style={{ padding: '10px 8px', wordBreak: 'break-all' }}>{u.email}</td>
@@ -162,8 +184,9 @@ function UserAdmin({ myId }: { myId: string }) {
                             Modifica
                           </button>
                           <button className="btn ghost" disabled={!!busy || !u.active || locked}
-                            onClick={() => void run(`pw-${u.user_id}`, { action: 'resetPassword', userId: u.user_id }, `${u.name} (${u.email})`)}>
-                            Nuova password
+                            title={superuser ? 'Genera una password provvisoria e la mostra qui' : 'Manda alla persona un’email per scegliere una nuova password'}
+                            onClick={() => void newPassword(u)}>
+                            {busy === `pw-${u.user_id}` ? 'Genero…' : 'Nuova password'}
                           </button>
                           {!me && !su && (
                             <button className={`btn ${u.active ? 'warn' : 'ok'}`} disabled={!!busy}
@@ -174,6 +197,40 @@ function UserAdmin({ myId }: { myId: string }) {
                         </div>
                       </td>
                     </tr>
+                  );
+                  const pwRow = rowPw?.userId === u.user_id ? rowPw : null;
+                  const mailRow = rowMail?.userId === u.user_id ? rowMail : null;
+                  return (
+                    <Fragment key={u.user_id}>
+                      {row}
+                      {pwRow && (
+                        <tr>
+                          <td colSpan={6} style={{ padding: '0 0 12px' }}>
+                            <div className="card sun" role="status" style={{ margin: 0 }}>
+                              <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
+                                <strong>Password provvisoria di {u.name || u.email}:</strong>
+                                <span style={{ fontFamily: 'monospace', fontSize: 20, letterSpacing: 1, userSelect: 'all' }}>{pwRow.password}</span>
+                                <button className="btn outline" onClick={() => void copy(pwRow.password)}>{copied ? 'Copiata ✓' : 'Copia'}</button>
+                                <button className="btn ghost" onClick={() => { setRowPw(null); setCopied(false); }}>Nascondi</button>
+                              </div>
+                              <div className="muted small">Comunicala alla persona: al primo accesso dovrà sceglierne una sua. Non viene salvata da nessuna parte e non si potrà rivedere: se la perdi, generane un’altra.</div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {mailRow && (
+                        <tr>
+                          <td colSpan={6} style={{ padding: '0 0 12px' }}>
+                            <div className="card" role="status" style={{ margin: 0 }}>
+                              <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
+                                <span>Abbiamo mandato a <strong>{mailRow.email}</strong> l’email per scegliere una nuova password.</span>
+                                <button className="btn ghost" onClick={() => setRowMail(null)}>Ok</button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
