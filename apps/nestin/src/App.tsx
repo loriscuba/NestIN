@@ -13,6 +13,7 @@ import { Diario } from './pages/Diario';
 import { Comunicazioni } from './pages/Comunicazioni';
 import { InstallApp } from './InstallApp';
 import { NotificationBell } from './Notifications';
+import { TopStrip } from './TopStrip';
 import { Rette } from './pages/Rette';
 import { Economico } from './pages/Economico';
 import { Corsi } from './pages/Corsi';
@@ -83,6 +84,10 @@ export function App() {
   const today = staffLogged
     ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Rome' }).format(new Date())
     : DEMO_DATE;
+  /** Data breve per la fascia in alto (senza anno). */
+  const shortDay = staffLogged
+    ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Rome' }).format(new Date())
+    : DEMO_DATE.replace(/\s+\d{4}$/, '');
 
   return (
     <>
@@ -92,10 +97,12 @@ export function App() {
             <MenuButton expanded={menu.expanded} onClick={menu.toggle} />
             <BrandMark />
           </div>
+          {!menu.isMobile && <TopStrip compact={false} dateLabel={shortDay} />}
           {menu.isMobile
             ? <div className="topbar-account" style={{ gap: 8, alignItems: 'center' }}>{bell}{staffLogged && accountBtn}</div>
             : <div className="row" style={{ gap: 12, alignItems: 'center' }}>{roleBox}{bell}{accountBtn}</div>}
         </div>
+        {menu.isMobile && <div className="topstrip-row"><TopStrip compact dateLabel={shortDay} /></div>}
       </header>
       <div className={`shell${menu.expanded && !menu.isMobile ? '' : ' shell-mini'}`}>
       <Sidebar items={visible} expanded={menu.expanded} isMobile={menu.isMobile} onNavigate={menu.closeMobile}>
