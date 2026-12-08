@@ -22,7 +22,7 @@ export const ROLE_LABEL: Record<Role, string> = { segreteria: 'Amministratore', 
 export const DB_ROLE: Record<Role, 'admin' | 'teacher'> = { segreteria: 'admin', maestra: 'teacher' };
 
 export type SectionKey =
-  | 'panoramica' | 'presenze' | 'diario' | 'bambini' | 'comunicazioni' | 'settimana' | 'agenda' | 'colloqui' | 'pasti'
+  | 'panoramica' | 'task' | 'presenze' | 'diario' | 'bambini' | 'comunicazioni' | 'settimana' | 'agenda' | 'colloqui' | 'pasti'
   | 'rette' | 'corsi' | 'fatturazione' | 'economico' | 'classi' | 'impostazioni' | 'utenti' | 'permessi' | 'moduli';
 
 export interface Section {
@@ -42,7 +42,8 @@ const ALL: Role[] = ['segreteria', 'maestra'];
 const ADMIN: Role[] = ['segreteria'];
 
 export const SECTIONS_MAP: Section[] = [
-  { key: 'panoramica', path: '/', label: 'Panoramica', title: 'Panoramica', roles: ALL, why: 'Ogni riquadro segue il suo modulo e il permesso del ruolo: presenze, corsi e colloqui di oggi, giornata (Diario), menù (Pasti), rette, economico e fatture.' },
+  { key: 'panoramica', path: '/', label: 'Panoramica', title: 'Panoramica', roles: ALL, why: 'Ogni riquadro segue il suo modulo e il permesso del ruolo: task da fare, presenze, corsi e colloqui di oggi, giornata (Diario), menù (Pasti), rette, economico e fatture.' },
+  { key: 'task', path: '/task', label: 'Task', title: 'Task condivisi', roles: ALL, module: true, why: 'Cose da fare condivise da tutto il personale: compaiono nel riquadro “Da fare” della Panoramica.' },
   { key: 'presenze', path: '/presenze', label: 'Presenze', title: 'Presenze di oggi', roles: ALL, module: true, why: 'Le insegnanti segnano entrate e uscite in sezione.' },
   { key: 'diario', path: '/diario', label: 'Diario', title: 'Diario della giornata', roles: ALL, module: true, why: 'Le insegnanti scrivono alle famiglie com’è andata la giornata.' },
   { key: 'bambini', path: '/bambini', label: 'Bambini', title: 'Bambini', roles: ALL, module: true, why: 'Allergie, deleghe e contatti servono in sezione; rette e corsi seguono i permessi di Rette e Corsi.' },

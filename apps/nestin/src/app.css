@@ -275,3 +275,9 @@
 .badge-btn { border: 0; cursor: pointer; min-height: 32px; white-space: normal; text-align: left; font: inherit; font-size: 13px; font-weight: 700; }
 .badge-btn:hover { filter: brightness(0.95); text-decoration: underline; }
 .badge-btn:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+
+/* Task condivisi */
+.task-check { width: 26px; height: 26px; margin-top: 2px; flex: none; accent-color: var(--navy); cursor: pointer; }
+.task-title { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.task-done .task-title { text-decoration: line-through; color: var(--muted); }
+.todo-sub { font-size: 13px; color: var(--muted); }
