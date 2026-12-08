@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { useSchoolBilling, cap, invoiceTitle, eur2, invoiceDeadline, itDate, realToday, type Invoice, type PaymentNotice, type SchoolBilling } from '@nestin/shared';
+import { useSchoolBilling, cap, invoiceTitle, eur2, invoiceDeadline, itDate, realToday, downloadErrorText, type Invoice, type PaymentNotice, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 
 /** jsPDF si carica solo quando il genitore scarica un documento. */
 async function downloadPdf(inv: Invoice, school: SchoolBilling) {
   const p = await import('@nestin/shared/invoicePdf');
-  p.download(p.invoicesPdf([inv], school), `${p.fileBase(inv)}.pdf`);
+  await p.download(p.invoicesPdf([inv], school), `${p.fileBase(inv)}.pdf`);
 }
 async function downloadNotice(n: PaymentNotice, school: SchoolBilling) {
   const p = await import('@nestin/shared/invoicePdf');
-  p.download(p.noticesPdf([n], school), `${p.noticeFileBase(n)}.pdf`);
+  await p.download(p.noticesPdf([n], school), `${p.noticeFileBase(n)}.pdf`);
 }
 
 const mese = (label: string) => label.split(' – ').map((p) => p.split(' ')[0]).join('-');
@@ -19,6 +19,7 @@ export function Rette() {
   const { child, payNotices, invoices, newInvoices, markInvoicesSeen, unseenPayKids, markPayNoticesSeen } = useStore();
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [dlErr, setDlErr] = useState<string | null>(null);
   /** Dati di chi fattura (beneficiario e IBAN): da Supabase se la famiglia ha fatto l'accesso, altrimenti quelli di esempio. */
   const { school } = useSchoolBilling();
   const today = realToday();
@@ -39,7 +40,8 @@ export function Rette() {
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
-    try { await fn(); } finally { setBusy(null); }
+    setDlErr(null);
+    try { await fn(); } catch (e) { setDlErr(downloadErrorText(e)); } finally { setBusy(null); }
   };
   const copy = async (key: string, text: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(null), 2000); } catch { /* il testo resta selezionabile */ }
@@ -58,6 +60,7 @@ export function Rette() {
 
   return (
     <>
+      {dlErr && <div role="alert" className="card" style={{ background: 'var(--bad-bg)', color: 'var(--bad-fg)', fontSize: 15 }}>{dlErr}</div>}
       {toPay.map((n) => {
         const late = n.due < today;
         return (

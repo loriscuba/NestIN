@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { SECTIONS, eur2, schoolIssues, type SchoolBilling } from '@nestin/shared';
+import { SECTIONS, eur2, schoolIssues, downloadErrorText, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
 import { usePerms } from '../permissions';
 import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
@@ -100,11 +100,13 @@ export function Fatturazione() {
       const err = await fn();
       if (err) setMsg({ ok: false, text: err });
       else if (ok) { setMsg({ ok: true, text: ok }); setSel([]); }
+    } catch (e) {
+      setMsg({ ok: false, text: downloadErrorText(e) });
     } finally { setBusy(null); }
   };
   const toggle = (id: number) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const pick = (st: BillState | 'all' | 'none') => setSel(st === 'none' ? [] : rows.filter((r) => r.total > 0 && (st === 'all' || r.state === st)).map((r) => r.kidId));
-  const noticePdf = async (list: PaymentNotice[], name: string) => { const e = await ex(); e.download(e.noticesPdf(list, school), name); };
+  const noticePdf = async (list: PaymentNotice[], name: string) => { const e = await ex(); await e.download(e.noticesPdf(list, school), name); };
 
   // Contatori del mese: avvisate = con avviso (anche già pagate/fatturate), pagate = bonifico arrivato.
   const avvisate = rows.filter((r) => r.notice || r.state === 'invoiced');
@@ -182,7 +184,7 @@ export function Fatturazione() {
           <button className="btn outline" disabled={!!busy || !allNotices.length} onClick={() => run('npdf', () => noticePdf(allNotices, `Avvisi_pagamento_${monthKey}.pdf`))}>
             {busy === 'npdf' ? 'Preparo…' : `PDF unico (${allNotices.length})`}
           </button>
-          <button className="btn outline" disabled={!!busy || !allNotices.length} onClick={() => run('nzip', async () => { const e = await ex(); e.download(await e.noticesPdfZip(allNotices, school), `Avvisi_pagamento_${monthKey}_PDF.zip`); })}>
+          <button className="btn outline" disabled={!!busy || !allNotices.length} onClick={() => run('nzip', async () => { const e = await ex(); await e.download(await e.noticesPdfZip(allNotices, school), `Avvisi_pagamento_${monthKey}_PDF.zip`); })}>
             {busy === 'nzip' ? 'Preparo…' : 'ZIP, un PDF per famiglia'}
           </button>
         </div>
@@ -295,13 +297,13 @@ export function Fatturazione() {
               </span>
               <span className="row" style={{ gap: 6, justifySelf: 'end', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 {r.state === 'todo' && r.total > 0 && <button className="btn outline" style={small} disabled={!!busy} onClick={() => run('one', () => createNotices(monthKey, [r.kidId]))}>Crea avviso</button>}
-                {(r.state === 'sent' || r.state === 'paid') && n && <button className="btn outline" style={small} onClick={() => run('one', async () => { const e = await ex(); e.download(e.noticesPdf([n], school), `${e.noticeFileBase(n)}.pdf`); })}>Avviso</button>}
+                {(r.state === 'sent' || r.state === 'paid') && n && <button className="btn outline" style={small} onClick={() => run('one', async () => { const e = await ex(); await e.download(e.noticesPdf([n], school), `${e.noticeFileBase(n)}.pdf`); })}>Avviso</button>}
                 {r.state === 'sent' && <button className="btn primary" style={small} disabled={!!busy} onClick={() => run('one', () => setNoticesPaid(monthKey, [r.kidId], paidOn))} title={`Segna pagato il ${itDate(paidOn)}`}>Pagato</button>}
                 {r.state === 'paid' && <button className="btn primary" style={small} disabled={!!busy} onClick={() => run('one', () => issueInvoices(monthKey, [r.kidId], invDate))}>Emetti fattura</button>}
                 {r.inv && (
                   <>
-                    <button className="btn outline" style={small} onClick={async () => { const e = await ex(); e.download(e.invoicesPdf([r.inv!], school), `${e.fileBase(r.inv!)}.pdf`); }}>PDF</button>
-                    <button className="btn outline" style={small} title="File XML FatturaPA per il gestionale" onClick={async () => { const e = await ex(); e.download(new Blob([e.fatturaPaXml(r.inv!, school)], { type: 'application/xml' }), e.xmlFileName(r.inv!, school)); }}>XML</button>
+                    <button className="btn outline" style={small} onClick={() => run('one', async () => { const e = await ex(); await e.download(e.invoicesPdf([r.inv!], school), `${e.fileBase(r.inv!)}.pdf`); })}>PDF</button>
+                    <button className="btn outline" style={small} title="File XML FatturaPA per il gestionale" onClick={() => run('one', async () => { const e = await ex(); await e.download(new Blob([e.fatturaPaXml(r.inv!, school)], { type: 'application/xml' }), e.xmlFileName(r.inv!, school)); })}>XML</button>
                   </>
                 )}
               </span>
@@ -324,6 +326,7 @@ export function Fatturazione() {
               </label>
             )}
           </div>
+          {msg && !msg.ok && <div role="alert" className="small" style={{ padding: '10px 14px', borderRadius: 12, background: 'var(--bad-bg)', color: 'var(--bad-fg)' }}>{msg.text}</div>}
           <div className="xml-import">
             <div className="stack" style={{ gap: 6 }}>
               <b style={{ fontSize: 18 }}>Fatture elettroniche per il gestionale (Portale Azienda)</b>
@@ -347,7 +350,7 @@ export function Fatturazione() {
               </div>
             )}
             <div className="row wrap" style={{ gap: 10 }}>
-              <button className="btn primary" disabled={!!busy} onClick={() => run('xml', async () => { const e = await ex(); e.download(await e.invoicesXmlZip(exportList, school), `Fatture_${exportSlug}_XML.zip`); })}>
+              <button className="btn primary" disabled={!!busy} onClick={() => run('xml', async () => { const e = await ex(); await e.download(await e.invoicesXmlZip(exportList, school), `Fatture_${exportSlug}_XML.zip`); })}>
                 {busy === 'xml' ? 'Preparo…' : 'Scarica XML per importazione'}
               </button>
               <span className="muted small">Un file ZIP. Per scaricare una sola fattura usa il pulsante XML nella sua riga.</span>
@@ -363,17 +366,17 @@ export function Fatturazione() {
             <div className="export">
               <b>PDF unico</b>
               <span className="muted small">Tutte le fatture in un file, una per pagina. Comodo da stampare.</span>
-              <button className="btn primary" disabled={!!busy} onClick={() => run('pdf', async () => { const e = await ex(); e.download(e.invoicesPdf(exportList, school), `Fatture_${exportSlug}.pdf`); })}>{busy === 'pdf' ? 'Preparo…' : 'Scarica PDF'}</button>
+              <button className="btn primary" disabled={!!busy} onClick={() => run('pdf', async () => { const e = await ex(); await e.download(e.invoicesPdf(exportList, school), `Fatture_${exportSlug}.pdf`); })}>{busy === 'pdf' ? 'Preparo…' : 'Scarica PDF'}</button>
             </div>
             <div className="export">
               <b>PDF separati</b>
               <span className="muted small">Un PDF per famiglia in un file ZIP, da inviare via email o in NestApp.</span>
-              <button className="btn outline" disabled={!!busy} onClick={() => run('zip', async () => { const e = await ex(); e.download(await e.invoicesPdfZip(exportList, school), `Fatture_${exportSlug}_PDF.zip`); })}>{busy === 'zip' ? 'Preparo…' : 'Scarica ZIP'}</button>
+              <button className="btn outline" disabled={!!busy} onClick={() => run('zip', async () => { const e = await ex(); await e.download(await e.invoicesPdfZip(exportList, school), `Fatture_${exportSlug}_PDF.zip`); })}>{busy === 'zip' ? 'Preparo…' : 'Scarica ZIP'}</button>
             </div>
             <div className="export">
               <b>CSV per gestionale</b>
               <span className="muted small">Una riga per voce di fattura, separatore ";". Si importa in SAP, TeamSystem, Zucchetti o Excel.</span>
-              <button className="btn outline" disabled={!!busy} onClick={() => run('csv', async () => { const e = await ex(); e.download(e.invoicesCsv(exportList, school), `Fatture_${exportSlug}.csv`); })}>Scarica CSV</button>
+              <button className="btn outline" disabled={!!busy} onClick={() => run('csv', async () => { const e = await ex(); await e.download(e.invoicesCsv(exportList, school), `Fatture_${exportSlug}.csv`); })}>Scarica CSV</button>
             </div>
           </div>
           {cancelable.length > 0 && (

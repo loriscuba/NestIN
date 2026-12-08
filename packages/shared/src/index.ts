@@ -18,3 +18,4 @@ export { PasswordInput } from './PasswordInput';
 export * from './push';
 export * from './install';
 export { InstallSteps, InstallAppProvider, type InstallAppInfo } from './InstallGuide';
+export { saveFile, FileSaveSheet, downloadErrorText, isAppleMobile } from './fileSave';

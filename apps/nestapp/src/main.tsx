@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import '@nestin/shared/theme.css';
 import './app.css';
+import { FileSaveSheet } from '@nestin/shared';
 import { StoreProvider } from './store';
 import { App } from './App';
 import { listenNotificationClicks, registerSw } from './push';
@@ -21,6 +22,7 @@ createRoot(document.getElementById('root')!).render(
     <HashRouter>
       <StoreProvider>
         <App />
+        <FileSaveSheet />
       </StoreProvider>
     </HashRouter>
   </React.StrictMode>
