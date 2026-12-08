@@ -52,13 +52,22 @@ async function fetchCoursesNoPrice() {
 }
 
 async function fetchKids() {
-  const { data, error } = await supabase!.from('kids').select('id, sec, name, family_id, info, families(payer)').order('id');
+  const first = await supabase!.from('kids').select('id, sec, name, family_id, info, families(payer), kid_payers(payer)').order('id');
+  let data: unknown[] | null = first.data;
+  let error = first.error;
+  // Database non ancora aggiornato (manca kid_payers): si leggono i bambini senza intestatario dedicato.
+  if (error && /kid_payers|PGRST200/i.test(`${error.code} ${error.message}`)) {
+    const again = await supabase!.from('kids').select('id, sec, name, family_id, info, families(payer)').order('id');
+    data = again.data; error = again.error;
+  }
   if (error) throw error;
   const kids: Kid[] = [];
   const payers: Record<number, Payer> = {};
-  for (const r of data as unknown as { id: number; sec: Kid['sec']; name: string; family_id: number | null; info: Partial<Kid> & { payer?: Payer }; families: { payer: Payer } | null }[]) {
-    // L'intestatario scritto in "Modifica dati" (kids.info.payer) vale più di quello della famiglia
-    const { payer: own, ...info } = r.info ?? {};
+  for (const r of data as unknown as { id: number; sec: Kid['sec']; name: string; family_id: number | null; info: Partial<Kid> & { payer?: Payer }; families: { payer: Payer } | null; kid_payers: { payer: Payer } | { payer: Payer }[] | null }[]) {
+    // L'intestatario scritto in "Modifica dati" (tabella kid_payers, solo chi ha Fatturazione) vale più di quello della famiglia
+    const { payer: old, ...info } = r.info ?? {};
+    const kp = Array.isArray(r.kid_payers) ? r.kid_payers[0] : r.kid_payers;
+    const own = kp?.payer ?? old;
     const eta = info.nascita ? etaDa(info.nascita) : info.eta;
     kids.push({ nota: '', contatto: '', delega: '—', present: false, ingresso: '—', ...info, eta: eta ?? '—', id: r.id, sec: r.sec, name: r.name, familyId: r.family_id });
     const payer = own?.name?.trim() ? own : r.families?.payer;

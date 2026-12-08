@@ -149,9 +149,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const { school, setSchool } = useSchoolBilling(billing);
   /** Fatture emesse: condivise con NestApp (vedi useIssuedInvoices), sopravvivono al ricaricamento. */
   const { invoices, save: setInvoices, syncError: invError } = useIssuedInvoices(billing);
-  /** Avvisi di pagamento: li legge chi ha Fatturazione, Rette o Bambini (stesse regole RLS). */
+  /** Avvisi di pagamento: li legge chi ha Fatturazione o Rette (stesse regole RLS). */
   const { extras, plans, saveExtra, removeExtra, setPlan, error: extrasError } = useBillingExtras(billing);
-  const pn = usePaymentNotices(cloud.role === 'staff' && (can('fatturazione') || can('rette') || can('bambini')));
+  const pn = usePaymentNotices(cloud.role === 'staff' && (can('fatturazione') || can('rette')));
   const [catError, setCatError] = useState<string | null>(null);
   const [opsError, setOpsError] = useState<string | null>(null);
   /** Presenze di oggi da Supabase (null = demo in memoria: valgono quelle dentro `kids`). */
@@ -428,8 +428,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           : { id: 0, present: false, ingresso: '—', ...fields, name, sec: d.sec, familyId: d.familyId ?? null };
         if (cloud.role === 'staff' && supabase) {
           const { id: _id, sec, name: _n, present: _p, ingresso: _i, familyId, ...info } = merged;
-          const payer = d.payer ?? (prev ? payers[prev.id] : undefined);
-          const row: Record<string, unknown> = { sec, name, info: JSON.parse(JSON.stringify(payer ? { ...info, payer } : info)) };
+          const payer = d.payer;
+          const row: Record<string, unknown> = { sec, name, info: JSON.parse(JSON.stringify(info)) };
           if (d.familyId !== undefined) row.family_id = familyId ?? null;
           const res = prev
             ? await supabase.from('kids').update(row).eq('id', prev.id).select('id')
@@ -440,7 +440,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               : 'Non sono riuscito a salvare il bambino su Supabase: controllate il permesso "Inserire e modificare bambini" e riprovate.' };
           }
           const id = res.data[0].id as number;
-          if (payer) setPayers((ps) => ({ ...ps, [id]: payer }));
+          // L'intestatario sta in kid_payers, che leggono e scrivono solo quelli con Fatturazione.
+          if (payer && can('fatturazione')) {
+            const pr = await supabase.from('kid_payers').upsert({ kid_id: id, payer: JSON.parse(JSON.stringify(payer)), updated_at: new Date().toISOString() });
+            if (pr.error) return { error: 'Bambino salvato, ma non sono riuscito a salvare l’intestatario fattura: riprovate.' };
+            setPayers((ps) => ({ ...ps, [id]: payer }));
+          }
           setKids((ks) => (prev ? ks.map((k) => (k.id === id ? { ...merged, id } : k)) : [...ks, { ...merged, id }]));
           if (cloudAdmin) await reloadCatalog();
           return { id };
