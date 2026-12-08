@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import {
-  BOOKING_META, DEMO_TEACHERS, SECTIONS, groupName, fmtDate, loadMeTeacher, saveMeTeacher, slotOfTeacher, useClasses, useCloud, useMeetings,
+  BOOKING_META, DEMO_TEACHERS, SECTIONS, groupName, fmtDate, kidsOfTeacher, loadMeTeacher, meetingsToday, saveMeTeacher, slotOfTeacher, useClasses, useCloud, useMeetings,
   type MeetingSlot
 } from '@nestin/shared';
 import { useStore } from '../store';
 import { SlotWizard } from './SlotWizard';
+import { BookedActions } from './MeetingActions';
 
 export function Colloqui() {
   const { kids, role } = useStore();
   const cloud = useCloud();
   const cls = useClasses();
-  const { slots, addSlots, removeSlot, removeSlots, setStatus } = useMeetings();
+  const { slots, addSlots, removeSlot, removeSlots, setStatus, assign, release, reschedule, error } = useMeetings();
+  const TODAY = meetingsToday();
+  /** Riga aperta per spostare o cancellare il colloquio. */
+  const [editId, setEditId] = useState<number | null>(null);
   const admin = role === 'segreteria';
   const loggedTeacher = cloud.role === 'staff' && cloud.staffRole === 'teacher' ? cloud.userId : undefined;
   const [demoMe, setDemoMe] = useState(loadMeTeacher);
@@ -24,6 +28,11 @@ export function Colloqui() {
   const freeIds = list.filter((s) => !s.booking || s.booking.status === 'rifiutato').map((s) => s.id);
   const cols = 'minmax(0,2fr) minmax(0,2fr) minmax(0,2fr) minmax(0,2fr) minmax(0,3fr)';
 
+  /** Spostare/cancellare: Amministratore tutti; Insegnante solo i colloqui dei suoi bambini. */
+  const myKids = new Set(admin ? [] : kidsOfTeacher(cls, loggedTeacher ?? demoMe));
+  const canManage = (s: MeetingSlot) => !!s.booking && s.booking.status !== 'rifiutato' && s.date >= TODAY
+    && (admin || myKids.has(s.booking.kidId));
+
   const audience = (s: MeetingSlot) => {
     if (s.kidIds) return `${s.kidIds.length} bambini di ${s.teacherName ?? 'una maestra'}`;
     if (s.classId != null) return `${cls.structure === 'solo_sezioni' ? 'Sezione' : 'Classe'} ${cls.classes.find((c) => c.id === s.classId)?.name ?? '—'}`;
@@ -32,6 +41,7 @@ export function Colloqui() {
 
   return (
     <section className="stack">
+      {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{error}</div>}
       {cls.cloudError && <div className="badge warn" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{cls.cloudError}</div>}
       {admin ? (
         <div className="row wrap" style={{ gap: 8 }}>
@@ -78,7 +88,8 @@ export function Colloqui() {
           const b = s.booking;
           const kid = b && kids.find((k) => k.id === b.kidId);
           return (
-            <div key={s.id} className="table-row" style={{ gridTemplateColumns: cols }}>
+            <div key={s.id}>
+            <div className="table-row" style={{ gridTemplateColumns: cols }}>
               <span><b>{fmtDate(s.date)}</b> {s.time} · {s.mins}′{!meId && s.teacherName && <div className="small muted">{s.teacherName}</div>}</span>
               <span className="small">{audience(s)}</span>
               <span>{kid ? <><b>{kid.name}</b>{b?.note && <div className="small muted">{b.note}</div>}</> : <span className="muted">Libero</span>}</span>
@@ -89,7 +100,26 @@ export function Colloqui() {
                   <button className="btn warn" onClick={() => setStatus(s.id, 'rifiutato')}>Rifiuta</button>
                 </>}
                 {(!b || b.status === 'rifiutato') && <button className="btn ghost" onClick={() => removeSlot(s.id)}>Elimina</button>}
+                {canManage(s) && editId !== s.id && (
+                  <button className="btn outline" onClick={() => setEditId(s.id)}>Sposta o cancella</button>
+                )}
               </span>
+            </div>
+            {editId === s.id && b && canManage(s) && (
+              <div className="ag-assign" style={{ padding: '10px 0 14px' }}>
+                <BookedActions
+                  slot={s}
+                  kidName={kid?.name ?? 'Bambino'}
+                  today={TODAY}
+                  targets={slots.filter((t) => t.id !== s.id && t.date >= TODAY && (!t.booking || t.booking.status === 'rifiutato')
+                    && (t.teacherId ?? '') === (s.teacherId ?? ''))}
+                  onMove={(to) => assign(to, b.kidId, s.id)}
+                  onReschedule={(d, t) => reschedule(s.id, d, t)}
+                  onRelease={(del) => release(s.id, del)}
+                  onClose={() => setEditId(null)}
+                />
+              </div>
+            )}
             </div>
           );
         })}
