@@ -6,7 +6,7 @@ import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum
 import { parseFatturaXml } from '../importXml';
 import { invoicesPayerIssues } from '../fatturaPaCheck';
 import {
-  BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, visibleMonths, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
+  BILLING_MONTHS, DEFAULT_COURSE_TEXT, DEFAULT_LINE_CODE, DEFAULT_MONTH, DEFAULT_RETTA_TEXT, SCHOOL_MONTHS, cap, fillText, visibleMonths, invoiceDeadline, itDate, monthOf, noticeKey, realToday,
   type BillState, type Invoice, type InvoiceLine, type PaymentNotice
 } from '@nestin/shared';
 /** Le librerie PDF/ZIP si caricano solo quando servono, per non appesantire l'app. */
@@ -446,10 +446,26 @@ function SchoolForm({ value, onChange, locked }: { value: SchoolBilling; onChang
         <input className="input" value={value.courseText ?? DEFAULT_COURSE_TEXT} placeholder={DEFAULT_COURSE_TEXT} onChange={(e) => onChange({ ...value, courseText: e.target.value })} />
       </label>
       <div className="muted small" style={{ gridColumn: '1 / -1' }}>
-        Puoi usare {'{nome}'} (nome del corso), {'{mese}'}, {'{anno}'} e {'{sezione}'}. Con novembre:
+        Puoi usare {'{nome}'} (nome del corso), {'{mese}'}, {'{anno}'}, {'{annoscolastico}'} (es. 26/27), {'{sezione}'} e {'{bambino}'}. In fattura i testi sono scritti in maiuscolo, come nel gestionale. Con novembre:
         “{fillText(value.courseText || DEFAULT_COURSE_TEXT, ['2026-11'], { nome: "Corso Pingu's" })}”, “{fillText(value.rettaText || DEFAULT_RETTA_TEXT, ['2026-11'], { sezione: 'Farm' })}”.
         Per “Corso Pingu's, saldo mese di novembre” scrivi: {'{nome}'}, saldo mese di {'{mese}'}. Valgono per gli avvisi e le fatture ancora da fare.
       </div>
+      <label>
+        <span className="label">Codice sopra ogni riga</span>
+        <input className="input" value={value.lineCode ?? DEFAULT_LINE_CODE} placeholder={DEFAULT_LINE_CODE} onChange={(e) => onChange({ ...value, lineCode: e.target.value })} />
+      </label>
+      <label>
+        <span className="label">Modalità di pagamento</span>
+        <input className="input" value={value.payMethod ?? 'Bonifico'} placeholder="Bonifico" onChange={(e) => onChange({ ...value, payMethod: e.target.value })} />
+      </label>
+      <label>
+        <span className="label">Pagamento presso (facoltativo)</span>
+        <input className="input" value={value.payAt ?? ''} onChange={(e) => onChange({ ...value, payAt: e.target.value })} />
+      </label>
+      <label style={{ gridColumn: '1 / -1' }}>
+        <span className="label">Piè di pagina della fattura (sedi, una per riga)</span>
+        <textarea className="input" rows={2} value={value.footerText ?? ''} onChange={(e) => onChange({ ...value, footerText: e.target.value })} />
+      </label>
       <label className="flagchk" style={{ alignSelf: 'end' }}>
         <input type="checkbox" checked={value.bolloToFamily} onChange={(e) => onChange({ ...value, bolloToFamily: e.target.checked })} />
         Bollo a carico della famiglia

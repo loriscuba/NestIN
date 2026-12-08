@@ -205,6 +205,10 @@ export const SCHOOL_BILLING_DEFAULT: SchoolBilling = {
   bolloToFamily: true,
   firstNumber: 1,
   numSuffix: '/00',
-  rettaText: 'Retta mensile {mese} {anno} – Sezione {sezione}',
-  courseText: '{nome} – {mese} {anno}'
+  rettaText: 'Retta {sezione} {annoscolastico}: saldo {mese} {anno}',
+  courseText: '{nome} {annoscolastico}: saldo {mese} {anno}',
+  lineCode: 'PRESTAZIONE',
+  payMethod: 'Bonifico',
+  payAt: '',
+  footerText: 'Learning Center: Piazza Simone Weil 46 R, 17100 Savona (SV)\nKindergarten: Via Asilo 1, 17047 Quiliano (SV)'
 };

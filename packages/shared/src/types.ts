@@ -137,6 +137,14 @@ export interface SchoolBilling {
   rettaText?: string;
   /** Testo della riga di ogni corso in fattura: {nome}, {mese}, {anno} */
   courseText?: string;
+  /** Codice articolo scritto sopra la descrizione di ogni riga (gestionale: "PRESTAZIONE") */
+  lineCode?: string;
+  /** Modalità di pagamento stampata in fattura (gestionale: "Bonifico") */
+  payMethod?: string;
+  /** "Pagamento presso" (banca o sede), vuoto come nel gestionale */
+  payAt?: string;
+  /** Righe a piè di pagina (sedi della scuola), una per riga */
+  footerText?: string;
 }
 
 /**
