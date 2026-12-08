@@ -78,7 +78,7 @@ export function NotifyPrompt() {
           </>
         ) : (
           <>
-            <div>Vi avvisiamo <b>2 giorni prima del colloquio</b> e quando la maestra conferma la vostra prenotazione. Niente pubblicità.</div>
+            <div>Vi avvisiamo <b>2 giorni prima del colloquio</b> e quando la prenotazione è confermata. Niente pubblicità.</div>
             {msg && <div className={`badge ${msg.ok ? 'ok' : 'bad'}`} role="status" style={{ whiteSpace: 'normal' }}>{msg.text}</div>}
             <button className="pbtn primary" disabled={busy} onClick={enable}>{busy ? 'Attivo…' : 'Attiva notifiche'}</button>
             <button className="pbtn outline" onClick={notNow}>Non ora</button>

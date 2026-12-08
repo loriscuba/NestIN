@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BOOKING_META, canBook, canChange, fmtDate, isFree, meetingsToday, slotVisibleTo, useClasses, useCloud, useChangeDays, useMeetings, usePref } from '@nestin/shared';
+import { BOOKING_META, canBook, canChange, fmtDate, isFree, meetingsToday, slotVisibleTo, useAutoConfirm, useClasses, useCloud, useChangeDays, useMeetings, usePref } from '@nestin/shared';
 import { InstallCard } from '../InstallGuide';
 import { useStore } from '../store';
 import { notifyWanted, openNotifyPrompt } from '../NotifyPrompt';
@@ -16,6 +16,7 @@ export function Colloqui() {
   const { slots, book, cancel, error } = useMeetings();
   const cls = useClasses();
   const [changeDays] = useChangeDays();
+  const [autoConfirm] = useAutoConfirm();
   const [installLater, setInstallLater] = usePref<number>('installaPiuTardi', 0);
   const [moving, setMoving] = useState<number | null>(null);
   const [note, setNote] = useState('');
@@ -39,7 +40,7 @@ export function Colloqui() {
       <h2 style={{ fontSize: 22 }}>Colloqui con la maestra</h2>
       <div className="small muted">
         {teachers.length === 1 ? `Orari di ${teachers[0]}. ` : ''}
-        Prenotate un orario: la maestra conferma la richiesta. Potete modificare o annullare fino a {changeDays} {changeDays === 1 ? 'giorno' : 'giorni'} prima.{' '}
+        Prenotate un orario{autoConfirm ? ': la prenotazione è confermata subito.' : ': la maestra conferma la richiesta.'} Potete modificare o annullare fino a {changeDays} {changeDays === 1 ? 'giorno' : 'giorni'} prima.{' '}
         <Link to="/guida" style={{ color: 'var(--navy)', fontWeight: 700 }}>Come funziona?</Link>
       </div>
       {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{error}</div>}

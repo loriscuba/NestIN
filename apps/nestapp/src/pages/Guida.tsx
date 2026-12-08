@@ -1,4 +1,4 @@
-import { BOOKING_META, useChangeDays } from '@nestin/shared';
+import { BOOKING_META, useAutoConfirm, useChangeDays } from '@nestin/shared';
 import { openInstallGuide, useInstall } from '../install';
 
 /**
@@ -9,6 +9,7 @@ import { openInstallGuide, useInstall } from '../install';
 export function Guida({ onBack, backLabel = 'Indietro', onDemo }: { onBack: () => void; backLabel?: string; onDemo?: () => void }) {
   const inst = useInstall();
   const [changeDays] = useChangeDays();
+  const [autoConfirm] = useAutoConfirm();
   return (
     <>
       <button type="button" className="back" onClick={onBack}>← {backLabel}</button>
@@ -35,19 +36,33 @@ export function Guida({ onBack, backLabel = 'Indietro', onDemo }: { onBack: () =
         </div>
       </Step>
 
-      <Step n={3} title="Aspettate la conferma della maestra">
-        La prenotazione compare in alto come richiesta. Quando la maestra la conferma, lo stato cambia e, con le notifiche attive, vi arriva un avviso.
-        <div className="mock">
-          <div className="mock-label">La vostra prenotazione</div>
-          <b>mar 15 dic · 16:45 (15 min)</b>
-          <div className="row wrap" style={{ gap: 6 }}>
-            <span className={`badge ${BOOKING_META.attesa.cls}`}>{BOOKING_META.attesa.label}</span>
-            <span aria-hidden>→</span>
-            <span className={`badge ${BOOKING_META.confermato.cls}`}>{BOOKING_META.confermato.label}</span>
+      {autoConfirm ? (
+        <Step n={3} title="Il colloquio è confermato">
+          La prenotazione è confermata subito e compare in alto. Con le notifiche attive vi arriva anche un avviso di conferma.
+          <div className="mock">
+            <div className="mock-label">La vostra prenotazione</div>
+            <b>mar 15 dic · 16:45 (15 min)</b>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span className={`badge ${BOOKING_META.confermato.cls}`}>{BOOKING_META.confermato.label}</span>
+            </div>
           </div>
-        </div>
-        Se la maestra non può, vedete un avviso rosso: scegliete semplicemente un altro orario.
-      </Step>
+          Se poi la maestra non potesse, vi avvisiamo noi: scegliete semplicemente un altro orario.
+        </Step>
+      ) : (
+        <Step n={3} title="Aspettate la conferma della maestra">
+          La prenotazione compare in alto come richiesta. Quando la maestra la conferma, lo stato cambia e, con le notifiche attive, vi arriva un avviso.
+          <div className="mock">
+            <div className="mock-label">La vostra prenotazione</div>
+            <b>mar 15 dic · 16:45 (15 min)</b>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span className={`badge ${BOOKING_META.attesa.cls}`}>{BOOKING_META.attesa.label}</span>
+              <span aria-hidden>→</span>
+              <span className={`badge ${BOOKING_META.confermato.cls}`}>{BOOKING_META.confermato.label}</span>
+            </div>
+          </div>
+          Se la maestra non può, vedete un avviso rosso: scegliete semplicemente un altro orario.
+        </Step>
+      )}
 
       <Step n={4} title="Ricevete il promemoria">
         Due giorni prima del colloquio vi mandiamo un promemoria sul telefono. Servono le notifiche attive (su iPhone anche l’app installata).
