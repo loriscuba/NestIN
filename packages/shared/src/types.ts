@@ -34,6 +34,8 @@ export interface Kid {
   importato?: boolean;
   /** Data di nascita AAAA-MM-GG: se c'è, l'età si calcola da qui */
   nascita?: string;
+  /** Codice fiscale del bambino (le fatture del gestionale sono intestate al bambino) */
+  cf?: string;
   /** Secondo contatto (es. l'altro genitore) */
   contatto2?: string;
   /** Famiglia su Supabase (fratelli = stessa famiglia, stesso codice NestApp). Non sta in info. */

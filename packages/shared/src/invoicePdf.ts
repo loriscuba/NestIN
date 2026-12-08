@@ -135,7 +135,7 @@ function drawInvoicePage(doc: jsPDF, inv: Invoice, s: SchoolBilling, rows: Row[]
     put(doc, label, x + 5, 132.2);
     doc.setTextColor(0, 0, 0);
     doc.setFontSize(9);
-    put(doc, or(payer.name, `Famiglia di ${or(inv.kidName, '—')}`), x + 4.6, 152);
+    put(doc, or(payer.name, upper(or(inv.kidName, '—'))), x + 4.6, 152);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     put(doc, payer.address, x + 5.2, 162.5);
