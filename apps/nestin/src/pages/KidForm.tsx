@@ -35,6 +35,7 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
     name: kid?.name ?? '',
     sec: kid?.sec ?? SECTION_IDS[0],
     nascita: kid?.nascita ?? '',
+    cf: kid?.cf ?? '',
     chi1: c1.chi, tel1: c1.tel, chi2: c2.chi, tel2: c2.tel,
     delega: kid?.delega && kid.delega !== '—' ? kid.delega : '',
     nota: kid?.nota ?? '',
@@ -73,7 +74,7 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
     // "Famiglia propria": resta quella attuale se è solo sua, altrimenti nessuna (il codice NestApp ne crea una nuova)
     const target = f.familyId ?? (ownFamilyOnlyMe ? kid!.familyId! : null);
     const draft: KidDraft = {
-      id: kid?.id, name: f.name, sec, nascita: f.nascita || undefined,
+      id: kid?.id, name: f.name, sec, nascita: f.nascita || undefined, cf: f.cf,
       nota: f.nota, contatto: joinContatto(f.chi1, f.tel1), contatto2: joinContatto(f.chi2, f.tel2),
       delega: f.delega, soloCorsi: f.soloCorsi,
       familyId: target === (kid?.familyId ?? null) ? undefined : target,
@@ -163,9 +164,14 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
       )}
       {billing && (
         <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
-          <legend className="label" style={{ padding: 0, marginBottom: 6 }}>Intestatario fattura (genitore)</legend>
-          <input className="input" aria-label="Nome e cognome del genitore" placeholder="Nome e cognome del genitore" autoComplete="off" value={f.pName} onChange={(e) => set('pName', e.target.value)} />
-          <input className="input" aria-label="Codice fiscale del genitore" placeholder="Codice fiscale" autoComplete="off" autoCapitalize="characters" maxLength={16} value={f.pCf} onChange={(e) => set('pCf', e.target.value)} />
+          <legend className="label" style={{ padding: 0, marginBottom: 6 }}>Intestatario fattura</legend>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <input className="input" style={{ flex: '1 1 180px' }} aria-label="Codice fiscale del bambino" placeholder="Codice fiscale del bambino" autoComplete="off" autoCapitalize="characters" maxLength={16} value={f.cf} onChange={(e) => set('cf', e.target.value)} />
+            <button type="button" className="btn outline" disabled={!f.name.trim()} onClick={() => setF((x) => ({ ...x, pName: x.name.trim().replace(/\s+/g, ' ').toLocaleUpperCase('it-IT'), pCf: x.cf.trim().toUpperCase().replace(/\s+/g, '') }))}>Intesta al bambino</button>
+          </div>
+          <span className="muted small">Come nel gestionale, la fattura si intesta al bambino: “Intesta al bambino” copia nome e codice fiscale qui sotto. L'indirizzo resta quello della famiglia.</span>
+          <input className="input" aria-label="Nome e cognome dell'intestatario" placeholder="Nome e cognome (bambino o genitore)" autoComplete="off" value={f.pName} onChange={(e) => set('pName', e.target.value)} />
+          <input className="input" aria-label="Codice fiscale dell'intestatario" placeholder="Codice fiscale" autoComplete="off" autoCapitalize="characters" maxLength={16} value={f.pCf} onChange={(e) => set('pCf', e.target.value)} />
           <input className="input" aria-label="Indirizzo" placeholder="Indirizzo (via e numero)" autoComplete="off" value={f.pAddress} onChange={(e) => set('pAddress', e.target.value)} />
           <div className="row wrap" style={{ gap: 8 }}>
             <input className="input" style={{ flex: '1 1 90px' }} aria-label="CAP" placeholder="CAP" inputMode="numeric" maxLength={5} value={f.pCap} onChange={(e) => set('pCap', e.target.value)} />

@@ -21,6 +21,8 @@ export interface KidDraft {
   name: string;
   sec: Kid['sec'];
   nascita?: string;
+  /** Codice fiscale del bambino */
+  cf?: string;
   nota: string;
   contatto: string;
   contatto2?: string;
@@ -418,7 +420,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const prev = d.id != null ? kids.find((k) => k.id === d.id) : undefined;
         const eta = d.nascita ? etaDa(d.nascita) : prev?.eta ?? '—';
         const fields = {
-          nascita: d.nascita || undefined, nota: d.nota.trim(), contatto: d.contatto.trim(), contatto2: d.contatto2?.trim() || undefined,
+          nascita: d.nascita || undefined, cf: d.cf?.trim().toUpperCase().replace(/\s+/g, '') || undefined, nota: d.nota.trim(), contatto: d.contatto.trim(), contatto2: d.contatto2?.trim() || undefined,
           delega: d.delega.trim() || '—', soloCorsi: d.soloCorsi || undefined, eta
         };
         const merged: Kid = prev
