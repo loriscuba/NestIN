@@ -117,7 +117,7 @@ function GuidaRoute() {
 }
 
 function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
-  const { child, kids, selectChild, newInvoices } = useStore();
+  const { child, kids, selectChild, newInvoices, unseenPayKids } = useStore();
   const cls = useClasses();
   const myClass = classOfKid(cls, child.id);
   const off = useModulesOff();
@@ -149,6 +149,7 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
                 return (
                   <button key={k.id} type="button" role="radio" aria-checked={on} className={`kid-opt${on ? ' on' : ''}`} onClick={() => selectChild(k.id)}>
                     {on && <span aria-hidden="true">✓ </span>}{firstName(k.name)}
+                    {!on && unseenPayKids.includes(k.id) && visibleTo.has('/rette') && <span className="kid-dot" aria-label="Avviso di pagamento da vedere" />}
                   </button>
                 );
               })}
@@ -172,7 +173,9 @@ function Main({ demo, onExitDemo }: { demo: boolean; onExitDemo: () => void }) {
           {tabs.map((t) => (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
               {t.label}
-              {t.to === '/rette' && newInvoices.length > 0 && <span className="tab-dot" aria-label="Nuova fattura" />}
+              {t.to === '/rette' && (unseenPayKids.length > 0 || newInvoices.length > 0) && (
+                <span className="tab-dot" aria-label={unseenPayKids.length ? 'Avviso di pagamento da vedere' : 'Nuova fattura'} />
+              )}
             </NavLink>
           ))}
         </nav>
