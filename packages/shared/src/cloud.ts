@@ -153,13 +153,15 @@ export type StaffAction =
   | { action: 'create'; email: string; username?: string; name: string; role: StaffRole }
   | { action: 'update'; userId: string; name?: string; username?: string; email?: string; role?: StaffRole }
   | { action: 'setActive'; userId: string; active: boolean }
-  | { action: 'resetPassword'; userId: string };
+  | { action: 'resetPassword'; userId: string; redirectTo?: string };
 
 /**
  * Gestione utenti: passa dalla funzione "admin-users" sul server Supabase, che controlla che
  * chi chiama sia un Amministratore attivo e usa la chiave di servizio (mai nel browser).
  */
 export async function staffAdmin(req: StaffAction): Promise<{ users?: StaffUser[]; password?: string; error?: string;
+  /** resetPassword chiesto da un Amministratore non superuser: email mandata a questo indirizzo. */
+  emailSent?: string;
   /** Solo per 'check': messaggio se email / nome utente sono già usati (null = libero). */
   email?: string | null; username?: string | null }> {
   return invokeAuthed('admin-users', req);
