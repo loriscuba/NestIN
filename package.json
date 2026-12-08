@@ -12,6 +12,7 @@
     "build": "npm run build -w @nestin/nestin && npm run build -w @nestin/nestapp",
     "typecheck": "npm run typecheck -w @nestin/nestin && npm run typecheck -w @nestin/nestapp",
     "seed:sql": "esbuild scripts/seed-demo.ts --bundle --platform=node --log-level=error | node",
-    "check:fatturapa": "bash scripts/fatturapa/check.sh"
+    "check:fatturapa": "bash scripts/fatturapa/check.sh",
+    "check:pdf": "esbuild scripts/pdf/check-pdf.ts --bundle --platform=node --log-level=error | node"
   }
 }
