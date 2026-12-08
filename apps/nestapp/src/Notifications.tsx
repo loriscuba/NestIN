@@ -5,7 +5,7 @@ import { PUSH_OFF_PREF, pushStatus, type PushStatus } from './push';
 
 /**
  * Campanella dei genitori in NestApp: colloquio confermato o da spostare dalla maestra, fissato, spostato o
- * annullato dalla scuola, promemoria 2 giorni prima.
+ * annullato dalla scuola, promemoria 2 giorni prima; avviso di pagamento pubblicato e promemoria di pagamento (aprono Rette).
  *
  * - Le righe le scrive solo il database (private.notify_family → tabella family_notifications), insieme alla push
  *   sul telefono: campanella e notifica del telefono dicono la stessa cosa. Le RLS mostrano a ogni famiglia solo le sue.
@@ -13,7 +13,7 @@ import { PUSH_OFF_PREF, pushStatus, type PushStatus } from './push';
  */
 export interface FamilyNotification {
   id: number;
-  kind: 'confermato' | 'rifiutato' | 'fissato' | 'spostato' | 'annullato' | 'promemoria';
+  kind: 'confermato' | 'rifiutato' | 'fissato' | 'spostato' | 'annullato' | 'promemoria' | 'pagamento';
   title: string;
   body: string;
   link: string;
@@ -22,7 +22,7 @@ export interface FamilyNotification {
 }
 
 const KIND_ICON: Record<FamilyNotification['kind'], string> = {
-  confermato: '✅', rifiutato: '⚠️', fissato: '📅', spostato: '🔁', annullato: '✖️', promemoria: '⏰'
+  confermato: '✅', rifiutato: '⚠️', fissato: '📅', spostato: '🔁', annullato: '✖️', promemoria: '⏰', pagamento: '💶'
 };
 
 function useFamilyNotifications(userId: string | undefined) {
@@ -126,7 +126,7 @@ export function FamilyBell() {
           )}
           {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal' }}>{error}</div>}
           {items.length === 0 ? (
-            <div className="muted small fbell-empty">Nessuna notifica. Qui trovate le conferme dei colloqui, i cambi decisi dalla scuola e il promemoria due giorni prima.</div>
+            <div className="muted small fbell-empty">Nessuna notifica. Qui trovate le conferme dei colloqui, i cambi decisi dalla scuola, i promemoria e gli avvisi di pagamento delle rette.</div>
           ) : (
             <ul className="fbell-list">
               {items.map((n) => (

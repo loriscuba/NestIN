@@ -16,7 +16,7 @@ const mese = (label: string) => label.split(' – ').map((p) => p.split(' ')[0])
 
 /** Rette: avviso di pagamento da pagare (non è una fattura) e fatture emesse dopo il pagamento. */
 export function Rette() {
-  const { payNotices, invoices, newInvoices, markInvoicesSeen } = useStore();
+  const { child, payNotices, invoices, newInvoices, markInvoicesSeen, unseenPayKids, markPayNoticesSeen } = useStore();
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   /** Dati di chi fattura (beneficiario e IBAN): da Supabase se la famiglia ha fatto l'accesso, altrimenti quelli di esempio. */
@@ -24,6 +24,10 @@ export function Rette() {
   const today = realToday();
   const toPay = payNotices.filter((n) => n.status === 'sent');
   const paidWaiting = payNotices.filter((n) => n.status === 'paid');
+
+  /** Aperta Rette, gli avvisi da pagare di questo bambino contano come visti: il pallino sulla barra in basso si spegne. */
+  const unseenHere = unseenPayKids.includes(child.id);
+  useEffect(() => { if (unseenHere) markPayNoticesSeen(); }, [unseenHere, child.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Tiene l'evidenza "Nuova" visibile qualche secondo, poi la segna come vista. */
   useEffect(() => {

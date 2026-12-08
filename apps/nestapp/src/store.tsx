@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, noticeVisibleTo, subscribeTables, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type NoticeTarget, type PaymentNotice, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
+import { DEMO_CHILD_ID, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, NO_DIARY_FLAGS, INITIAL_NOTICES, noticeVisibleTo, subscribeTables, supabase, useCloud, usePref, useIssuedInvoices, usePaymentNotices, type NoticeTarget, type PaymentNotice, type DiaryEntry, type Invoice, type DiaryFlags, type Kid, type Notice } from '@nestin/shared';
 
 interface Absence { day: string; reason: string }
 
@@ -23,6 +23,10 @@ interface Store {
   /** Mesi (AAAA-MM) con una fattura arrivata mentre l'app era aperta e non ancora vista */
   newInvoices: string[];
   markInvoicesSeen: () => void;
+  /** Bambini della famiglia con un avviso di pagamento da pagare non ancora visto in Rette (pallino su "Rette"). */
+  unseenPayKids: number[];
+  /** Segna come visti gli avvisi da pagare del bambino scelto (all'apertura di Rette). */
+  markPayNoticesSeen: () => void;
   /** Rilegge da Supabase i dati della famiglia (es. una comunicazione appena aperta da una notifica). */
   refresh: () => Promise<void>;
 }
@@ -34,6 +38,15 @@ export function useStore(): Store {
   if (!c) throw new Error('StoreProvider mancante');
   return c;
 }
+
+/**
+ * Pallino su "Rette": un avviso da pagare (stato 'sent') è "nuovo" finché il genitore non apre Rette con quel bambino.
+ * La chiave cambia se la scuola manda un promemoria o se l'avviso scade senza pagamento: il pallino torna.
+ * Quando l'avviso risulta pagato il pallino sparisce da solo. Le chiavi viste stanno nelle preferenze dell'utente (user_prefs).
+ */
+const PAY_SEEN_PREF = 'nestapp.avvisiPagamentoVisti';
+const payKey = (n: PaymentNotice, today: string) =>
+  `${n.kidId}:${n.monthKey}:${n.sentAt}:${n.remindedAt ?? ''}${n.due < today ? ':scaduto' : ''}`;
 
 const todayRome = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 
@@ -121,6 +134,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
   const [seen, setSeen] = useState<string[]>(() => invoices.map((i) => i.monthKey));
   const newInvoices = invoices.map((i) => i.monthKey).filter((m) => !seen.includes(m));
+  const [paySeen, setPaySeen] = usePref<string[]>(PAY_SEEN_PREF, []);
+  const today = todayRome();
+  const toPay = Object.values(allNotices).filter((n) => n.status === 'sent' && familyKids.includes(n.kidId)
+    && !issued[n.monthKey]?.some((i) => i.kidId === n.kidId));
+  const unseenPay = toPay.filter((n) => !paySeen.includes(payKey(n, today)));
+  const unseenPayKids = [...new Set(unseenPay.map((n) => n.kidId))];
 
   const value = useMemo<Store>(
     () => ({
@@ -155,9 +174,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       invoices,
       newInvoices,
       markInvoicesSeen: () => setSeen(invoices.map((i) => i.monthKey)),
+      unseenPayKids,
+      markPayNoticesSeen: () => {
+        const mine = unseenPay.filter((n) => n.kidId === child.id).map((n) => payKey(n, today));
+        if (!mine.length) return;
+        // Tiene solo le chiavi degli avvisi ancora da pagare, così la preferenza non cresce all'infinito.
+        const live = new Set(toPay.map((n) => payKey(n, today)));
+        setPaySeen([...paySeen.filter((k) => live.has(k)), ...mine]);
+      },
       refresh: () => reload.current?.() ?? Promise.resolve()
     }),
-    [child, familyKids.join(','), fam, done, absence, allNotices, issued, invoices, seen]
+    [child, familyKids.join(','), fam, done, absence, allNotices, issued, invoices, seen, paySeen, today]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
