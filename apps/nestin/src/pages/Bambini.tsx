@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BILL_STATE_META, SCHOOL_MONTHS, SECTIONS, classOfKid, eur2, initials, useClasses } from '@nestin/shared';
+import { SECTIONS, classOfKid, eur2, initials, useClasses } from '@nestin/shared';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
 import { FamilyCode } from '../FamilyCode';
@@ -7,13 +7,13 @@ import { retteMonth } from './Rette';
 import { Modal } from '../Modal';
 import { VociManuali } from './PrestazioniUnaTantum';
 import { KidForm } from './KidForm';
+import { RettaScheda } from './RettaScheda';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
   const cls = useClasses();
-  const { kids, payNotices, billState, can, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
+  const { kids, payNotices, can, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
   const payMonth = retteMonth(Object.keys(payNotices));
-  const payMonthLabel = SCHOOL_MONTHS.find((m) => m.key === payMonth)?.label.split(' ')[0] ?? '';
   const [q, setQ] = useState('');
   // La scheda aperta sta nella cronologia: il tasto indietro del telefono la chiude
   const location = useLocation();
@@ -193,12 +193,7 @@ export function Bambini() {
             )}
             {can('fatturazione') && <VociManuali kidId={sel.id} />}
             <FamilyCode kidId={sel.id} kidName={sel.name} contatto={sel.contatto} />
-            {can('rette') && (
-              <div>
-                <div className="label">Retta di {payMonthLabel}</div>
-                <span className={`badge ${BILL_STATE_META[billState(payMonth, sel.id)].cls}`} style={{ marginTop: 2 }}>{BILL_STATE_META[billState(payMonth, sel.id)].label}</span>
-              </div>
-            )}
+            {(can('rette') || can('fatturazione')) && <RettaScheda key={sel.id} kidId={sel.id} initialMonth={payMonth} />}
           </>
         )}
       </Modal>
