@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import '@nestin/shared/theme.css';
-import { listenNotificationClicks } from '@nestin/shared';
+import { FileSaveSheet, listenNotificationClicks } from '@nestin/shared';
 import './app.css';
 import { StoreProvider } from './store';
 import { PermissionsProvider } from './permissions';
@@ -14,6 +14,7 @@ createRoot(document.getElementById('root')!).render(
       <PermissionsProvider>
         <StoreProvider>
           <App />
+          <FileSaveSheet />
         </StoreProvider>
       </PermissionsProvider>
     </HashRouter>

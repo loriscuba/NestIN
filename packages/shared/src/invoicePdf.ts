@@ -3,6 +3,7 @@ import { SECTIONS } from './data';
 import type { SchoolBilling } from './types';
 import { cap, itDate, type Invoice } from './billing';
 import type { PaymentNotice } from './payments';
+import { saveFile } from './fileSave';
 
 /**
  * PDF della fattura (copia di cortesia), usato sia da NestIN sia da NestApp.
@@ -284,13 +285,7 @@ export const noticeFileBase = (n: PaymentNotice): string =>
 
 /* -------------------------------------------------------------- download */
 
-export function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+/** Salva il file: da PC scarica, su iPhone (anche app installata) usa la condivisione di iOS. */
+export function download(blob: Blob, name: string): Promise<void> {
+  return saveFile(blob, name);
 }
