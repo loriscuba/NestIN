@@ -284,3 +284,25 @@ mark.hit { background: #ffe066; color: inherit; border-radius: 4px; padding: 0 1
 .task-title { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
 .task-done .task-title { text-decoration: line-through; color: var(--muted); }
 .todo-sub { font-size: 13px; color: var(--muted); }
+/* Fascia in alto: data, meteo di Savona e numeri del giorno */
+.topstrip { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.topstrip-day { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; margin-right: 8px; white-space: nowrap; }
+.topstrip-date { font-weight: 700; color: var(--navy); font-size: 16px; }
+.topstrip-date::first-letter { text-transform: uppercase; }
+.topstrip-meteo { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--navy); }
+.topstrip-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: #fff8e1; color: var(--navy); font-size: 15px; cursor: pointer; box-shadow: inset 0 0 0 1px #f0e2b6; white-space: nowrap; }
+.topstrip-chip:hover { background: #fff1c4; }
+.topstrip-chip:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+.topstrip-chip svg { width: 18px; height: 18px; flex: none; }
+.topstrip-chip b { font-size: 17px; }
+.topstrip.compact { justify-content: flex-start; gap: 8px; flex-wrap: nowrap; }
+.topstrip.compact .topstrip-day { flex-direction: row; margin-right: 0; }
+.topstrip.compact .topstrip-chip { min-height: 34px; padding: 0 11px; font-size: 14px; }
+.topstrip.compact .topstrip-chip b { font-size: 15px; }
+.topstrip-row { padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.topstrip-row::-webkit-scrollbar { display: none; }
+/* Su schermi medi la fascia si stringe: niente descrizioni accanto ai numeri */
+@media (min-width: 901px) and (max-width: 1280px) {
+  .topstrip-chip span { display: none; }
+  .topstrip-meteo .muted { display: none; }
+}
