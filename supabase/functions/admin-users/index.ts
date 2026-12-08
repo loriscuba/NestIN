@@ -52,8 +52,12 @@ Deno.serve(async (req) => {
   const action = String(body.action ?? '');
   const userId = typeof body.userId === 'string' ? body.userId : '';
 
+  /** Il superuser è nascosto agli altri Amministratori: compare solo nel suo elenco. */
+  const iAmSuperuser = me.data?.is_superuser === true;
   const list = async () => {
-    const { data, error } = await db.from('staff').select('user_id, email, username, name, role, active, is_superuser, must_change_password, created_at').order('created_at');
+    let q = db.from('staff').select('user_id, email, username, name, role, active, is_superuser, must_change_password, created_at');
+    if (!iAmSuperuser) q = q.eq('is_superuser', false);
+    const { data, error } = await q.order('created_at');
     if (error) throw error;
     return data;
   };
@@ -64,22 +68,24 @@ Deno.serve(async (req) => {
     return count ?? 0;
   };
 
+  /** Il nome del superuser non va mostrato agli altri nei messaggi "già usato da...". */
+  const hiddenSuperuser = (r: { is_superuser?: boolean | null }) => r.is_superuser === true && !iAmSuperuser;
   const ROLE_LABEL: Record<string, string> = { admin: 'Amministratore', teacher: 'Insegnante' };
   type Owner = { kind: 'staff'; name: string; role: string; active: boolean } | { kind: 'family' } | { kind: 'account' };
   /** Testo leggibile su chi usa già l'email o il nome utente. */
   const ownerText = (o: Owner) => o.kind === 'staff'
     ? `${o.name || 'senza nome'}, ${ROLE_LABEL[o.role] ?? o.role}, ${o.active ? 'attivo' : 'disattivato'}`
-    : o.kind === 'family' ? 'un account famiglia di NestApp' : 'un account già registrato (non nel personale)';
+    : o.kind === 'family' ? 'un account famiglia di NestApp' : 'un account già registrato';
 
   /**
    * Chi usa già questa email? Si guarda prima nel personale e poi tra tutti gli account di accesso
    * (famiglie comprese), confrontando in minuscolo. exclude = l'utente in modifica.
    */
   const emailOwner = async (email: string, exclude = ''): Promise<Owner | null> => {
-    const st = await db.from('staff').select('user_id, email, name, role, active');
+    const st = await db.from('staff').select('user_id, email, name, role, active, is_superuser');
     if (st.error) throw st.error;
     const hit = st.data.find((r) => (r.email ?? '').trim().toLowerCase() === email && r.user_id !== exclude);
-    if (hit) return { kind: 'staff', name: hit.name, role: hit.role, active: hit.active };
+    if (hit) return hiddenSuperuser(hit) ? { kind: 'account' } : { kind: 'staff', name: hit.name, role: hit.role, active: hit.active };
     for (let page = 1; page <= 50; page++) {
       const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 });
       if (error) throw error;
@@ -93,10 +99,11 @@ Deno.serve(async (req) => {
     return null;
   };
   const usernameOwner = async (u: string, exclude = ''): Promise<Owner | null> => {
-    const { data, error } = await db.from('staff').select('user_id, name, role, active').eq('username', u);
+    const { data, error } = await db.from('staff').select('user_id, name, role, active, is_superuser').eq('username', u);
     if (error) throw error;
     const hit = data.find((r) => r.user_id !== exclude);
-    return hit ? { kind: 'staff', name: hit.name, role: hit.role, active: hit.active } : null;
+    if (!hit) return null;
+    return hiddenSuperuser(hit) ? { kind: 'account' } : { kind: 'staff', name: hit.name, role: hit.role, active: hit.active };
   };
   const emailTakenMsg = (o: Owner) => `Esiste già un utente con questa email: ${ownerText(o)}.`;
   const usernameTakenMsg = (o: Owner) => `Questo nome utente è già usato da ${ownerText(o)}.`;
@@ -106,7 +113,6 @@ Deno.serve(async (req) => {
    * Il superuser (Loris) non si tocca: nessun altro può cambiargli nome utente, ruolo, stato o password.
    * Lui stesso non può cambiarsi ruolo né disattivarsi. Il flag superuser non si assegna da qui (solo dal database).
    */
-  const iAmSuperuser = me.data?.is_superuser === true;
   if (userId && ['update', 'setActive', 'resetPassword'].includes(action)) {
     const target = await db.from('staff').select('is_superuser').eq('user_id', userId).maybeSingle();
     if (target.data?.is_superuser) {
