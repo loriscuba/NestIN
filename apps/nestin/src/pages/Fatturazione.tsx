@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { SECTIONS, eur2, lastName, schoolIssues, type SchoolBilling } from '@nestin/shared';
 import { useStore } from '../store';
+import { usePerms } from '../permissions';
 import { PagamentiInTranche, PrestazioniUnaTantum } from './PrestazioniUnaTantum';
 import { parseFatturaXml } from '../importXml';
 import { invoicesPayerIssues } from '../fatturaPaCheck';
@@ -25,6 +26,8 @@ export function Fatturazione() {
     kids, courses, enrollments, school, setSchool, invoices, payNotices, billState, createNotices, setNoticesPaid, removeNotices,
     issueInvoices, lastInvoiceDate, cancelableInvoices, cancelInvoices, billLines, extras, plans
   } = useStore();
+  const { superuser } = usePerms();
+  // Importare famiglie da una fattura XML del gestionale è riservato al superuser.
   const today = realToday();
   const [monthKey, setMonthKey] = useState(DEFAULT_MONTH);
   const [busy, setBusy] = useState<string | null>(null);
@@ -95,7 +98,7 @@ export function Fatturazione() {
 
   return (
     <section className="stack">
-      <ImportCard />
+      {superuser && <ImportCard />}
       <div className="card" style={{ padding: '18px 24px' }}>
         <div className="row between wrap">
           <label className="row" style={{ gap: 10, fontWeight: 700 }}>
