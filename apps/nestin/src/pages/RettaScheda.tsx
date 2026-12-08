@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { BILL_STATE_META, BILLING_MONTHS, cap, eur2, invoiceDeadline, itDate, monthOf, noticeKey, realToday, visibleMonths } from '@nestin/shared';
+import { useEffect, useMemo, useState } from 'react';
+import { BILL_STATE_META, downloadErrorText, BILLING_MONTHS, cap, eur2, invoiceDeadline, itDate, monthOf, noticeKey, realToday, visibleMonths } from '@nestin/shared';
 import { useStore } from '../store';
 
 /** Le librerie PDF/XML si caricano solo quando servono. */
@@ -36,15 +36,26 @@ export function RettaScheda({ kidId, initialMonth }: { kidId: number; initialMon
   const total = inv?.total ?? notice?.total ?? preview?.total ?? 0;
   const lastDate = lastInvoiceDate(Number(invDate.slice(0, 4)));
 
+  // Le librerie PDF/XML si caricano in anticipo: al click il file è pronto subito
+  // (alcuni browser non fanno partire un download arrivato troppo dopo il click).
+  useEffect(() => { if (billing) void ex().catch(() => {}); }, [billing]);
+
   const run = async (fn: () => Promise<string | null | void>, ok: string) => {
     setBusy(true);
     setMsg(null);
     try {
       const err = await fn();
       setMsg(err ? { ok: false, text: err } : { ok: true, text: ok });
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error)?.message ?? e) });
     } finally { setBusy(false); }
   };
-  const noticePdf = () => run(async () => { if (!notice) return; const e = await ex(); e.download(e.noticesPdf([notice], school), `${e.noticeFileBase(notice)}.pdf`); }, 'Avviso scaricato.');
+  /** Download con errore visibile accanto ai pulsanti. */
+  const save = async (fn: (e: Awaited<ReturnType<typeof ex>>) => Promise<void>) => {
+    setMsg(null);
+    try { await fn(await ex()); } catch (e) { setMsg({ ok: false, text: downloadErrorText(e) }); }
+  };
+  const noticePdf = () => save(async (e) => { if (notice) await e.download(e.noticesPdf([notice], school), `${e.noticeFileBase(notice)}.pdf`); });
 
   const meta = BILL_STATE_META[state];
   const label = state === 'todo' && total === 0 ? 'Niente da pagare' : meta.label;
@@ -100,8 +111,8 @@ export function RettaScheda({ kidId, initialMonth }: { kidId: number; initialMon
           {(state === 'sent' || state === 'paid') && notice && <button className="btn outline" style={small} disabled={busy} onClick={noticePdf}>Avviso PDF</button>}
           {inv && (
             <>
-              <button className="btn outline" style={small} onClick={async () => { const e = await ex(); e.download(e.invoicesPdf([inv], school), `${e.fileBase(inv)}.pdf`); }}>PDF</button>
-              <button className="btn outline" style={small} title="File XML FatturaPA per il gestionale" onClick={async () => { const e = await ex(); e.download(new Blob([e.fatturaPaXml(inv, school)], { type: 'application/xml' }), e.xmlFileName(inv, school)); }}>XML</button>
+              <button className="btn outline" style={small} onClick={() => save((e) => e.download(e.invoicesPdf([inv], school), `${e.fileBase(inv)}.pdf`))}>PDF</button>
+              <button className="btn outline" style={small} title="File XML FatturaPA per il gestionale" onClick={() => save((e) => e.download(new Blob([e.fatturaPaXml(inv, school)], { type: 'application/xml' }), e.xmlFileName(inv, school)))}>XML</button>
             </>
           )}
           {state === 'paid' && (

@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 
 /* Salvataggio dei file generati nel browser (PDF, ZIP, XML, CSV).
 
@@ -9,7 +10,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
    recente: se il file ci ha messo troppo a prepararsi, mostriamo un riquadro
    "File pronto" con un pulsante da toccare. */
 
-type Pending = { file: File; url: string };
+/** `desktop`: il download è già partito, mostriamo solo un avviso con "Scarica di nuovo". */
+type Pending = { file: File; url: string; desktop?: boolean };
 
 let pending: Pending | null = null;
 const listeners = new Set<() => void>();
@@ -37,12 +39,21 @@ function canShareFile(file: File): boolean {
   try { return typeof navigator.share === 'function' && !!navigator.canShare?.({ files: [file] }); } catch { return false; }
 }
 
+/** Dove agganciare link e riquadri: dentro la finestra modale aperta, se c'è.
+    Con un <dialog> aperto con showModal() il resto della pagina è "inerte": un link fuori
+    dal dialog può non partire (Safari) e un riquadro fuori resta nascosto dietro. */
+function host(): HTMLElement {
+  const open = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+  return open.length ? open[open.length - 1] : document.body;
+}
+
 function anchorDownload(url: string, name: string, newTab = false) {
   const a = document.createElement('a');
   a.href = url;
   if (newTab) { a.target = '_blank'; a.rel = 'noopener'; } else a.download = name;
-  a.style.display = 'none';
-  document.body.appendChild(a);
+  // Non display:none (alcuni browser ignorano il click su link nascosti): fuori schermo.
+  a.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;';
+  host().appendChild(a);
   a.click();
   a.remove();
 }
@@ -69,19 +80,24 @@ export async function saveFile(blob: Blob, name: string): Promise<void> {
     showPending(file);
     return;
   }
-  const url = URL.createObjectURL(file);
-  anchorDownload(url, name);
-  // Firefox e Safari leggono il blob dopo il click: non revocare subito.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  // PC: download classico. Restano visibili per qualche secondo il nome del file e
+  // "Scarica di nuovo", un link vero da cliccare se il browser non l'ha fatto partire.
+  showPending(file, true);
+  anchorDownload(pending!.url, name);
 }
 
-function showPending(file: File) {
-  if (pending) URL.revokeObjectURL(pending.url);
-  pending = { file, url: URL.createObjectURL(file) };
+let hideTimer: ReturnType<typeof setTimeout> | undefined;
+
+function showPending(file: File, desktop = false) {
+  if (pending) { const u = pending.url; setTimeout(() => URL.revokeObjectURL(u), 60_000); }
+  clearTimeout(hideTimer);
+  pending = { file, url: URL.createObjectURL(file), desktop };
+  if (desktop) hideTimer = setTimeout(closePending, 12_000);
   emit();
 }
 
 function closePending() {
+  clearTimeout(hideTimer);
   if (pending) { const u = pending.url; setTimeout(() => URL.revokeObjectURL(u), 60_000); }
   pending = null;
   emit();
@@ -102,6 +118,7 @@ export function FileSaveSheet() {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => setErr(null), [p]);
   if (!p) return null;
+  if (p.desktop) return <DesktopToast p={p} />;
   const sharable = canShareFile(p.file);
   const isPdf = p.file.type === 'application/pdf';
 
@@ -115,7 +132,7 @@ export function FileSaveSheet() {
     }
   };
 
-  return (
+  return createPortal(
     <div role="dialog" aria-modal="true" aria-label="File pronto"
       style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(23, 48, 94, 0.45)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
       onClick={closePending}>
@@ -138,6 +155,24 @@ export function FileSaveSheet() {
           Chiudi
         </button>
       </div>
-    </div>
+    </div>,
+    host()
+  );
+}
+
+/** PC: avviso in basso con il nome del file e un link per riscaricarlo. */
+function DesktopToast({ p }: { p: Pending }) {
+  return createPortal(
+    <div role="status"
+      style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 1000, maxWidth: 420, background: 'var(--navy, #17305e)', color: '#fff', borderRadius: 14, padding: '12px 14px', boxShadow: '0 8px 24px rgba(0,0,0,.25)', display: 'flex', gap: 12, alignItems: 'center', fontSize: 14 }}>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        Download avviato: <b style={{ wordBreak: 'break-all' }}>{p.file.name}</b><br />
+        <span style={{ opacity: 0.85 }}>Non lo vedi nei Download? </span>
+        <a href={p.url} download={p.file.name} style={{ color: '#fff', fontWeight: 700, textDecoration: 'underline' }}>Scarica di nuovo</a>
+      </span>
+      <button type="button" onClick={closePending} aria-label="Chiudi avviso"
+        style={{ background: 'transparent', border: 0, color: '#fff', fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
+    </div>,
+    host()
   );
 }
