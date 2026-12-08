@@ -247,9 +247,18 @@ const actions = {
     remote((sb) => sb.rpc('assign_meeting', { p_slot: id, p_kid: kidId, p_from: fromId ?? null }));
   },
   /** Personale: libera uno slot prenotato o assegnato (la famiglia riceve un avviso). */
-  release: (id: number) => {
-    save((s) => s.map((x) => (x.id === id ? { ...x, booking: undefined } : x)));
-    remote((sb) => sb.rpc('release_meeting', { p_slot: id }));
+  release: (id: number, alsoDelete = false) => {
+    save((s) => (alsoDelete ? s.filter((x) => x.id !== id) : s.map((x) => (x.id === id ? { ...x, booking: undefined } : x))));
+    remote(async (sb) => {
+      const r = await sb.rpc('release_meeting', { p_slot: id });
+      if (r.error || !alsoDelete) return r;
+      return sb.from('meeting_slots').delete().eq('id', id);
+    });
+  },
+  /** Personale: sposta un colloquio prenotato a un nuovo giorno/orario (lo slot stesso cambia; la famiglia riceve un avviso). */
+  reschedule: (id: number, date: string, time: string) => {
+    save((s) => s.map((x) => (x.id === id && x.booking ? { ...x, date, time, booking: { ...x.booking, status: 'confermato' as const } } : x)));
+    remote((sb) => sb.rpc('reschedule_meeting', { p_slot: id, p_date: date, p_time: time }));
   },
   cancel: (id: number) => {
     save((s) => s.map((x) => (x.id === id ? { ...x, booking: undefined } : x)));

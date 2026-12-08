@@ -5,6 +5,7 @@ import {
   type BookingStatus, type Kid, type MeetingSlot, type SectionId
 } from '@nestin/shared';
 import { useStore } from '../store';
+import { BookedActions, fmtShort } from './MeetingActions';
 
 /**
  * Colloqui (prima "Agenda") per le insegnanti: vista settimana o mese delle prenotazioni
@@ -15,7 +16,8 @@ import { useStore } from '../store';
  *
  * Assegnazione manuale (es. nonni o genitori senza app che telefonano): su uno slot libero
  * "Assegna" sceglie il bambino (Insegnante: solo i suoi; Amministratore: tutti), confermato subito;
- * su uno prenotato "Sposta" e "Libera". Passa da assign_meeting / release_meeting sul server,
+ * su uno prenotato "Sposta" (nuovo giorno/orario o un orario libero) e "Cancella". Passa da
+ * assign_meeting / reschedule_meeting / release_meeting sul server,
  * che controllano i permessi e avvisano la famiglia se ha NestApp.
  */
 
@@ -48,7 +50,7 @@ export function Agenda() {
   /** Con i dati su Supabase la data vera, nella demo la data di esempio. */
   const TODAY = meetingsToday();
   const { kids, role } = useStore();
-  const { slots, setStatus, assign, release, error } = useMeetings();
+  const { slots, setStatus, assign, release, reschedule, error } = useMeetings();
   const cloud = useCloud();
   const cls = useClasses();
   const admin = role === 'segreteria';
@@ -113,6 +115,8 @@ export function Agenda() {
     const ids = new Set(kidsOfTeacher(cls, tid));
     return kids.filter((k) => ids.has(k.id));
   }, [admin, kids, cls, loggedTeacher, demoMe]);
+  /** Spostare/cancellare: Amministratore tutto, Insegnante solo i colloqui dei suoi bambini. */
+  const canManage = (s: MeetingSlot) => admin || (!!s.booking && assignable.some((k) => k.id === s.booking!.kidId));
   const slotVisibleOrAdmin = (s: MeetingSlot, kidId: number) => {
     const k = kids.find((x) => x.id === kidId);
     return admin || !k || slotVisibleTo(s, k, cls);
@@ -251,15 +255,20 @@ export function Agenda() {
                   <button className="btn warn" onClick={() => setStatus(open.id, 'rifiutato')}>Rifiuta</button>
                 </div>
               )}
-              {open.date >= TODAY && (
+              {open.date >= TODAY && !canManage(open) && (
+                <div className="small muted">Solo l’Amministratore o la maestra del bambino possono spostarlo o cancellarlo.</div>
+              )}
+              {open.date >= TODAY && canManage(open) && (
                 <BookedActions
                   key={open.id}
                   slot={open}
                   kidName={kidName(open)}
+                  today={TODAY}
                   targets={mine.filter((s) => s.id !== open.id && s.date >= TODAY && statusOf(s) !== 'attesa' && statusOf(s) !== 'confermato'
                     && (s.teacherId ?? '') === (open.teacherId ?? '') && slotVisibleOrAdmin(s, open.booking!.kidId))}
                   onMove={(to) => { assign(to, open.booking!.kidId, open.id); setOpenId(to); }}
-                  onRelease={() => release(open.id)}
+                  onReschedule={(d, t) => { reschedule(open.id, d, t); setAnchor(d); }}
+                  onRelease={(del) => { release(open.id, del); if (del) setOpenId(null); }}
                 />
               )}
             </>
@@ -305,7 +314,6 @@ export function Agenda() {
   );
 }
 
-const fmtShort = (s: MeetingSlot) => `${fmt(s.date, { weekday: 'short', day: 'numeric', month: 'short' })} ${s.time}`;
 
 /** Slot libero: cerca il bambino e assegnalo (o sposta qui il suo colloquio, se ne ha già uno con la stessa maestra). */
 function AssignPicker({ slot, kids, eligible, current, where, onAssign }: {
@@ -358,51 +366,6 @@ function AssignPicker({ slot, kids, eligible, current, where, onAssign }: {
         {list.length > 30 && <div className="small muted">Altri {list.length - 30}: scrivi qualche lettera del nome.</div>}
       </div>
       <div className="small muted">Il colloquio risulta subito confermato. Se la famiglia ha NestApp riceve un avviso.</div>
-    </div>
-  );
-}
-
-/** Slot prenotato o assegnato: sposta su un altro orario libero della stessa maestra, o libera. */
-function BookedActions({ slot, kidName, targets, onMove, onRelease }: {
-  slot: MeetingSlot;
-  kidName: string;
-  targets: MeetingSlot[];
-  onMove: (toId: number) => void;
-  onRelease: () => void;
-}) {
-  const [mode, setMode] = useState<'' | 'sposta' | 'libera'>('');
-  return (
-    <div className="stack" style={{ gap: 8 }}>
-      {mode === '' && (
-        <div className="row wrap" style={{ gap: 8 }}>
-          <button className="btn outline" onClick={() => setMode('sposta')}>Sposta</button>
-          <button className="btn outline" onClick={() => setMode('libera')}>Libera</button>
-        </div>
-      )}
-      {mode === 'libera' && (
-        <div className="stack" style={{ gap: 8 }}>
-          <div>Liberare {fmtShort(slot)}? L’orario torna disponibile e la famiglia di <b>{kidName}</b> riceve un avviso se ha NestApp.</div>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <button className="btn warn" onClick={() => { onRelease(); setMode(''); }}>Sì, libera</button>
-            <button className="btn ghost" onClick={() => setMode('')}>No</button>
-          </div>
-        </div>
-      )}
-      {mode === 'sposta' && (
-        <div className="stack" style={{ gap: 8 }}>
-          <div className="row between wrap" style={{ gap: 8 }}>
-            <b>Sposta il colloquio di {kidName}</b>
-            <button className="btn ghost small" onClick={() => setMode('')}>Annulla</button>
-          </div>
-          {targets.length === 0 && <div className="muted">Nessun altro orario libero di questa maestra. Creane di nuovi in Colloqui.</div>}
-          <div className="row wrap" style={{ gap: 6, maxHeight: 260, overflowY: 'auto' }}>
-            {targets.map((t) => (
-              <button key={t.id} className="btn outline small" onClick={() => onMove(t.id)}>{fmtShort(t)}</button>
-            ))}
-          </div>
-          <div className="small muted">Il nuovo orario risulta confermato. Se la famiglia ha NestApp riceve un avviso.</div>
-        </div>
-      )}
     </div>
   );
 }
