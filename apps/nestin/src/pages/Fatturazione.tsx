@@ -349,6 +349,7 @@ export function Fatturazione() {
                 <b>Lo SdI scarterebbe queste fatture: i dati dell'intestatario sono incompleti o sbagliati.</b>
                 <ul>{payerWarn.slice(0, 8).map((i) => <li key={i}>{i}</li>)}</ul>
                 {payerWarn.length > 8 && <div>…e altre {payerWarn.length - 8}.</div>}
+                <div>Si completano in Bambini → scheda del bambino → Modifica dati → Intestatario fattura. Le fatture già emesse conservano i dati di quel momento: se sono di oggi, annullatele e riemettetele.</div>
               </div>
             )}
             <div className="row wrap" style={{ gap: 10 }}>
@@ -404,7 +405,7 @@ export function Fatturazione() {
         {showSchool && <SchoolForm value={school} onChange={setSchool} locked={Object.keys(invoices).length > 0} />}
         <div className="muted small">
           Rette e corsi sono fatturati esenti IVA (art. 10 DPR 633/72), come nelle fatture già emesse dal gestionale. Sopra € 77,47 si applica il bollo virtuale da 2 €.
-          I dati delle famiglie (nomi e codici fiscali) sono ancora di esempio: con quelli finti lo SdI scarterebbe le fatture.
+          I dati del genitore intestatario (nome, codice fiscale, indirizzo) si inseriscono in Bambini → scheda del bambino → Modifica dati.
         </div>
       </div>
     </section>

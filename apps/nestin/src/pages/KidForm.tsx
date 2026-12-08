@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { SECTIONS, SECTION_IDS, classOfKid, etaDa, showClasses, showSections, useClasses, visibleClasses, type Kid } from '@nestin/shared';
+import { SECTIONS, SECTION_IDS, classOfKid, etaDa, showClasses, showSections, useClasses, visibleClasses, type Kid, type Payer } from '@nestin/shared';
 import { useStore, type KidDraft } from '../store';
+import { payerIssues } from '../fatturaPaCheck';
 
 const CHI = ['Mamma', 'Papà', 'Nonna', 'Nonno', 'Tutore'];
 
@@ -20,7 +21,8 @@ const joinContatto = (chi: string, tel: string): string => [chi.trim(), tel.trim
  * Serve il permesso "Inserire e modificare bambini" (pagina Permessi), controllato anche dal database.
  */
 export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: number) => void; onCancel: () => void }) {
-  const { kids, saveKid, can } = useStore();
+  const { kids, saveKid, can, payers } = useStore();
+  const p0: Partial<Payer> = (kid ? payers[kid.id] : undefined) ?? {};
   const cls = useClasses();
   /** Fratelli: bambini che hanno già una famiglia su Supabase (stesso codice NestApp). */
   const families = new Map<number, string[]>();
@@ -39,8 +41,10 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
     soloCorsi: !!kid?.soloCorsi,
     /** Famiglia di un fratello scelta qui; null = famiglia propria (quella attuale, se è solo sua) */
     familyId: (kid?.familyId != null && !ownFamilyOnlyMe ? kid.familyId : null) as number | null,
-    classId: kid ? classOfKid(cls, kid.id)?.id ?? null : null as number | null
+    classId: kid ? classOfKid(cls, kid.id)?.id ?? null : null as number | null,
+    pName: p0.name ?? '', pCf: p0.cf ?? '', pAddress: p0.address ?? '', pCap: p0.cap ?? '', pCity: p0.city ?? '', pProv: p0.prov ?? '', pEmail: p0.email ?? ''
   });
+  const billing = can('fatturazione');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -72,7 +76,12 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
       id: kid?.id, name: f.name, sec, nascita: f.nascita || undefined,
       nota: f.nota, contatto: joinContatto(f.chi1, f.tel1), contatto2: joinContatto(f.chi2, f.tel2),
       delega: f.delega, soloCorsi: f.soloCorsi,
-      familyId: target === (kid?.familyId ?? null) ? undefined : target
+      familyId: target === (kid?.familyId ?? null) ? undefined : target,
+      payer: billing ? {
+        ...p0,
+        name: f.pName.trim().replace(/\s+/g, ' '), cf: f.pCf.trim().toUpperCase().replace(/\s+/g, ''), address: f.pAddress.trim(),
+        cap: f.pCap.trim(), city: f.pCity.trim(), prov: f.pProv.trim().toUpperCase(), email: f.pEmail.trim()
+      } : undefined
     };
     const r = await saveKid(draft);
     if ('error' in r) { setErr(r.error); setBusy(false); return; }
@@ -152,7 +161,28 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
           <span className="muted small">Fratelli nella stessa famiglia usano lo stesso codice per NestApp.</span>
         </label>
       )}
-      {can('fatturazione') && (
+      {billing && (
+        <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
+          <legend className="label" style={{ padding: 0, marginBottom: 6 }}>Intestatario fattura (genitore)</legend>
+          <input className="input" aria-label="Nome e cognome del genitore" placeholder="Nome e cognome del genitore" autoComplete="off" value={f.pName} onChange={(e) => set('pName', e.target.value)} />
+          <input className="input" aria-label="Codice fiscale del genitore" placeholder="Codice fiscale" autoComplete="off" autoCapitalize="characters" maxLength={16} value={f.pCf} onChange={(e) => set('pCf', e.target.value)} />
+          <input className="input" aria-label="Indirizzo" placeholder="Indirizzo (via e numero)" autoComplete="off" value={f.pAddress} onChange={(e) => set('pAddress', e.target.value)} />
+          <div className="row wrap" style={{ gap: 8 }}>
+            <input className="input" style={{ flex: '1 1 90px' }} aria-label="CAP" placeholder="CAP" inputMode="numeric" maxLength={5} value={f.pCap} onChange={(e) => set('pCap', e.target.value)} />
+            <input className="input" style={{ flex: '3 1 160px' }} aria-label="Comune" placeholder="Comune" value={f.pCity} onChange={(e) => set('pCity', e.target.value)} />
+            <input className="input" style={{ flex: '1 1 70px' }} aria-label="Provincia" placeholder="Prov." maxLength={2} autoCapitalize="characters" value={f.pProv} onChange={(e) => set('pProv', e.target.value)} />
+          </div>
+          <input className="input" type="email" aria-label="Email del genitore" placeholder="Email (facoltativa)" autoComplete="off" value={f.pEmail} onChange={(e) => set('pEmail', e.target.value)} />
+          {(() => {
+            const miss = payerIssues({ name: f.pName, cf: f.pCf, address: f.pAddress, cap: f.pCap, city: f.pCity, prov: f.pProv, denominazione: p0.denominazione });
+            return miss.length
+              ? <span className="small" style={{ color: 'var(--warn-fg)' }}>Per la fattura elettronica: {miss.join(', ')}. Il PDF si scarica lo stesso.</span>
+              : <span className="small" style={{ color: 'var(--ok-fg, inherit)' }}>Dati completi per la fattura elettronica.</span>;
+          })()}
+          <span className="muted small">Compare come intestatario nella fattura e nell'avviso. Gli avvisi già emessi restano come sono; la fattura usa sempre questi dati.</span>
+        </fieldset>
+      )}
+      {billing && (
         <label className="row" style={{ gap: 10 }}>
           <input type="checkbox" style={{ width: 22, height: 22 }} checked={f.soloCorsi} onChange={(e) => set('soloCorsi', e.target.checked)} />
           <span>Iscritto solo ai corsi (in fattura niente retta di sezione)</span>
