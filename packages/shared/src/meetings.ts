@@ -5,7 +5,11 @@ import { classesOfTeacher, type ClassesState } from './classes';
 
 /** Colloqui genitori-maestra: slot per sezione, prenotazioni con conferma della maestra. */
 export type BookingStatus = 'attesa' | 'confermato' | 'rifiutato';
-export interface Booking { kidId: number; status: BookingStatus; note?: string }
+export interface Booking {
+  kidId: number; status: BookingStatus; note?: string;
+  /** Prenotazione forzata dall'Amministratore (fuori dalle regole abituali): chi e quando (ISO). */
+  forced?: { by: string; at: string };
+}
 export interface MeetingSlot {
   id: number;
   /** Sezione (slot creati prima delle classi: li vede la sezione intera) */
@@ -141,8 +145,11 @@ interface SlotRow {
   id: number; sec: SectionId; date: string; time: string; mins: number;
   teacher_id: string | null; teacher_name: string | null; class_id: number | null; kid_ids: number[] | null;
   booking_kid_id: number | null; booking_status: BookingStatus | null; booking_note: string | null;
+  forced_by_name?: string | null; forced_at?: string | null;
 }
-const COLS = 'id, sec, date, time, mins, teacher_id, teacher_name, class_id, kid_ids, booking_kid_id, booking_status, booking_note';
+const BASE_COLS = 'id, sec, date, time, mins, teacher_id, teacher_name, class_id, kid_ids, booking_kid_id, booking_status, booking_note';
+/** Con il segno "forzata" (migrazione 20261209000003); se il server non lo ha ancora, si rilegge senza. */
+const COLS = BASE_COLS + ', forced_by_name, forced_at';
 const fromRow = (r: SlotRow): MeetingSlot => ({
   id: Number(r.id), sec: r.sec, date: r.date, time: r.time, mins: r.mins,
   ...(r.teacher_id ? { teacherId: r.teacher_id } : {}),
@@ -150,7 +157,10 @@ const fromRow = (r: SlotRow): MeetingSlot => ({
   ...(r.class_id != null ? { classId: r.class_id } : {}),
   ...(r.kid_ids ? { kidIds: r.kid_ids } : {}),
   ...(r.booking_kid_id != null && r.booking_status
-    ? { booking: { kidId: r.booking_kid_id, status: r.booking_status, ...(r.booking_note ? { note: r.booking_note } : {}) } } : {})
+    ? { booking: {
+      kidId: r.booking_kid_id, status: r.booking_status, ...(r.booking_note ? { note: r.booking_note } : {}),
+      ...(r.forced_at ? { forced: { by: r.forced_by_name || 'Amministratore', at: r.forced_at } } : {})
+    } } : {})
 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const toRow = (s: MeetingSlot) => ({
@@ -162,9 +172,12 @@ const toRow = (s: MeetingSlot) => ({
 
 async function reload() {
   if (!supabase || source === 'local') return;
-  const { data, error } = await supabase.from('meeting_slots').select(COLS).order('date').order('time');
+  const read = (cols: string) => supabase!.from('meeting_slots').select(cols).order('date').order('time')
+    .then((r) => ({ data: r.data as unknown as SlotRow[] | null, error: r.error }));
+  let { data, error } = await read(COLS);
+  if (error && /forced_/.test(error.message ?? '')) ({ data, error } = await read(BASE_COLS));
   if (error) { meetingsError = 'Supabase non risponde: i colloqui potrebbero non essere aggiornati.'; emit(); return; }
-  slotsState = sortSlots((data as SlotRow[]).map(fromRow));
+  slotsState = sortSlots((data ?? []).map(fromRow));
   meetingsError = null;
   emit();
 }
@@ -250,6 +263,16 @@ const actions = {
     save((s) => s.map((x) =>
       x.id === id ? { ...x, booking: { kidId, status: 'confermato' as const } } : x.id === fromId ? { ...x, booking: undefined } : x));
     remote((sb) => sb.rpc('assign_meeting', { p_slot: id, p_kid: kidId, p_from: fromId ?? null }));
+  },
+  /**
+   * Amministratore: prenotazione forzata, senza le regole abituali (maestra/classe del bambino,
+   * un colloquio per maestra, preavviso). Es. la mamma che vuole due colloqui per i suoi figli.
+   * Confermata subito, segnata "forzata" con autore e ora; la famiglia e la maestra ricevono un avviso.
+   */
+  forceBook: (id: number, kidId: number, note?: string) => {
+    save((s) => s.map((x) => (x.id === id
+      ? { ...x, booking: { kidId, status: 'confermato' as const, ...(note ? { note } : {}), forced: { by: 'Tu', at: new Date().toISOString() } } } : x)));
+    remote((sb) => sb.rpc('admin_force_book_meeting', { p_slot: id, p_kid: kidId, p_note: note ?? null }));
   },
   /** Personale: libera uno slot prenotato o assegnato (la famiglia riceve un avviso). */
   release: (id: number, alsoDelete = false) => {

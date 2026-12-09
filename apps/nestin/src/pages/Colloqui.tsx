@@ -5,16 +5,18 @@ import {
 } from '@nestin/shared';
 import { useStore } from '../store';
 import { SlotWizard } from './SlotWizard';
-import { BookedActions } from './MeetingActions';
+import { BookedActions, ForceKidPicker, ForceSibling, ForcedBadge } from './MeetingActions';
 
 export function Colloqui() {
   const { kids, role } = useStore();
   const cloud = useCloud();
   const cls = useClasses();
-  const { slots, addSlots, removeSlot, removeSlots, setStatus, assign, release, reschedule, error } = useMeetings();
+  const { slots, addSlots, removeSlot, removeSlots, setStatus, assign, release, reschedule, forceBook, error } = useMeetings();
   const TODAY = meetingsToday();
   /** Riga aperta per spostare o cancellare il colloquio. */
   const [editId, setEditId] = useState<number | null>(null);
+  /** Amministratore: prenotazione forzata aperta su questa riga. */
+  const [forceId, setForceId] = useState<number | null>(null);
   const admin = role === 'segreteria';
   const loggedTeacher = cloud.role === 'staff' && cloud.staffRole === 'teacher' ? cloud.userId : undefined;
   const [demoMe, setDemoMe] = useState(loadMeTeacher);
@@ -93,18 +95,47 @@ export function Colloqui() {
               <span><b>{fmtDate(s.date)}</b> {s.time} · {s.mins}′{!meId && s.teacherName && <div className="small muted">{s.teacherName}</div>}</span>
               <span className="small">{audience(s)}</span>
               <span>{kid ? <><b>{kid.name}</b>{b?.note && <div className="small muted">{b.note}</div>}</> : <span className="muted">Libero</span>}</span>
-              <span>{b ? <span className={`badge ${BOOKING_META[b.status].cls}`}>{BOOKING_META[b.status].label}</span> : '—'}</span>
+              <span>{b ? <><span className={`badge ${BOOKING_META[b.status].cls}`}>{BOOKING_META[b.status].label}</span>{b.status !== 'rifiutato' && <> <ForcedBadge slot={s} /></>}</> : '—'}</span>
               <span className="row wrap" style={{ gap: 6 }}>
                 {b?.status === 'attesa' && <>
                   <button className="btn ok" onClick={() => setStatus(s.id, 'confermato')}>Conferma</button>
                   <button className="btn warn" onClick={() => setStatus(s.id, 'rifiutato')}>Rifiuta</button>
                 </>}
                 {(!b || b.status === 'rifiutato') && <button className="btn ghost" onClick={() => removeSlot(s.id)}>Elimina</button>}
+                {admin && s.date >= TODAY && forceId !== s.id && (
+                  <button className="btn ghost" onClick={() => { setForceId(s.id); setEditId(null); }}
+                    title="Senza controlli su maestra, classe e corsi: es. la mamma che vuole due colloqui per i suoi figli">
+                    {!b || b.status === 'rifiutato' ? 'Prenota forzando' : 'Anche un fratello'}
+                  </button>
+                )}
                 {canManage(s) && editId !== s.id && (
-                  <button className="btn outline" onClick={() => setEditId(s.id)}>Sposta o cancella</button>
+                  <button className="btn outline" onClick={() => { setEditId(s.id); setForceId(null); }}>Sposta o cancella</button>
                 )}
               </span>
             </div>
+            {forceId === s.id && admin && (
+              <div className="ag-assign" style={{ padding: '10px 0 14px' }}>
+                {!b || b.status === 'rifiutato' ? (
+                  <ForceKidPicker
+                    slot={s}
+                    kids={kids}
+                    where={(k) => groupName(cls, k.sec, undefined, k.id)}
+                    onForce={(kidId, note) => forceBook(s.id, kidId, note)}
+                    onClose={() => setForceId(null)}
+                  />
+                ) : (
+                  <ForceSibling
+                    slot={s}
+                    kid={kid}
+                    kids={kids}
+                    slots={slots}
+                    today={TODAY}
+                    onForce={(id, kidId, note) => forceBook(id, kidId, note)}
+                    onClose={() => setForceId(null)}
+                  />
+                )}
+              </div>
+            )}
             {editId === s.id && b && canManage(s) && (
               <div className="ag-assign" style={{ padding: '10px 0 14px' }}>
                 <BookedActions
