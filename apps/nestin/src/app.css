@@ -54,6 +54,12 @@ mark.hit { background: #ffe066; color: inherit; border-radius: 4px; padding: 0 1
 /* Listino corsi e fatturazione */
 .course-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .course-form label { display: flex; flex-direction: column; gap: 4px; }
+.course-form .cf-name { grid-column: span 2; }
+.course-form .cf-desc { grid-column: 1 / -1; }
+.course-form textarea.input { min-height: 64px; line-height: 1.4; }
+/* Finestra Modifica corso: due colonne larghe, nome e descrizione a tutta riga */
+.course-form.in-modal { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.course-form.in-modal .cf-name { grid-column: 1 / -1; }
 .matrix-wrap { overflow-x: auto; }
 .matrix { width: 100%; border-collapse: collapse; min-width: 560px; }
 .matrix th { text-align: center; font-size: 14px; color: var(--navy); padding: 8px; vertical-align: bottom; }
@@ -72,7 +78,8 @@ mark.hit { background: #ffe066; color: inherit; border-radius: 4px; padding: 0 1
 .export { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 14px; background: var(--cream); }
 .export .btn { margin-top: auto; }
 @media (max-width: 900px) {
-  .course-form, .export-grid { grid-template-columns: minmax(0, 1fr); }
+  .course-form, .course-form.in-modal, .export-grid { grid-template-columns: minmax(0, 1fr); }
+  .course-form .cf-name { grid-column: 1 / -1; }
 }
 .assign-sec { display: flex; flex-direction: column; gap: 8px; }
 .invoice-preview { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: var(--cream); }
@@ -161,6 +168,7 @@ mark.hit { background: #ffe066; color: inherit; border-radius: 4px; padding: 0 1
 
 /* Finestra modale (scheda bambino): centrata su desktop, foglio dal basso su telefono */
 .modal { padding: 0; border: 0; background: transparent; width: min(640px, calc(100vw - 32px)); max-width: none; max-height: none; height: 100%; margin: 0 auto; overflow: visible; color: var(--navy); display: none; }
+.modal-wide { width: min(880px, calc(100vw - 32px)); }
 .modal[open] { display: flex; align-items: center; justify-content: center; }
 .modal::backdrop { background: rgba(23, 48, 94, .45); }
 .modal-box { width: 100%; max-height: calc(100dvh - 64px); background: #fff; border-radius: 20px; box-shadow: 0 24px 64px rgba(23, 48, 94, .28); display: flex; flex-direction: column; overflow: hidden; animation: modal-in .18s ease-out; }

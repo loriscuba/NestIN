@@ -5,12 +5,14 @@ import { useEffect, useRef, type ReactNode } from 'react';
  * a tutta larghezza, su desktop centrata. Si chiude con la X, con Esc e toccando fuori.
  * Il contenuto scorre all'interno, la pagina sotto resta ferma.
  */
-export function Modal({ open, onClose, title, children, labelledBy }: {
+export function Modal({ open, onClose, title, children, labelledBy, wide }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
   labelledBy?: string;
+  /** Finestra più larga su PC, per i moduli con molti campi */
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef(onClose);
@@ -49,7 +51,7 @@ export function Modal({ open, onClose, title, children, labelledBy }: {
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={wide ? 'modal modal-wide' : 'modal'}
       aria-labelledby={titleId}
       // Tocco fuori dal riquadro: il click arriva al <dialog> stesso (lo sfondo)
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
