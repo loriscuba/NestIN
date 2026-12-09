@@ -1,0 +1,27 @@
+# Prova di carico temporanea (9 dicembre 2026): 200 famiglie finte, poi il ramo viene cancellato.
+name: Prova di carico NestApp
+on:
+  push:
+    branches: [claude/project-thread-x6oiqm]
+    paths: ['loadtest/loadtest.mjs', '.github/workflows/loadtest.yml']
+permissions:
+  contents: write
+jobs:
+  carico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Prova di carico
+        env:
+          LT_SEED: b41c97e2d05a6f13
+        run: cd loadtest && node loadtest.mjs
+        working-directory: .
+      - name: Salva il risultato sul ramo
+        if: always()
+        run: |
+          mkdir -p loadtest/risultati && cp loadtest/loadtest-result.json loadtest/risultati/ || true
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add loadtest/risultati && git commit -m "Risultato prova di carico" && git push || true
