@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ASSIGN_MODE_LABEL, SCHOOL, STRUCTURES, showSections, useAutoConfirm, useChangeDays, useClasses, type AssignMode } from '@nestin/shared';
+import { ASSIGN_MODE_LABEL, COURSE_LINKS, SCHOOL, STRUCTURES, showSections, useAutoConfirm, useChangeDays, useClasses, type AssignMode } from '@nestin/shared';
 import { SezioniScuola } from './SezioniScuola';
 
 const MODES: { id: AssignMode; desc: string }[] = [
@@ -70,6 +70,26 @@ export function Impostazioni() {
         </div>
         <div className="small muted">
           Le associazioni fatte nell’altro modo restano salvate: se torni indietro le ritrovi. Si assegnano in <Link to="/classi">{c.structure === 'solo_sezioni' ? 'Sezioni e maestre' : 'Classi'}</Link>.
+          {c.source === 'admin' ? ' Salvato su Supabase.' : c.source === 'local' ? ' Demo senza server: non viene salvato.' : ''}
+        </div>
+      </div>
+      <div className="card">
+        <h2>Come si collegano i corsi</h2>
+        <div className="muted">Decide come si assegnano i corsi del listino e quindi cosa entra nella scheda del bambino, nella Panoramica e nelle fatture.</div>
+        <div className="stack" style={{ gap: 10 }}>
+          {COURSE_LINKS.map((m) => (
+            <label key={m.id} className={`flagchk${c.courseLink === m.id ? ' on' : ''}`} style={{ alignItems: 'flex-start', padding: '12px 18px', borderRadius: 16 }}>
+              <input type="radio" name="courseLink" checked={c.courseLink === m.id} onChange={() => c.setCourseLink(m.id)} style={{ marginTop: 3 }} />
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <b>{m.label}</b>
+                <span className="small" style={{ fontWeight: 400 }}>{m.desc}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className="small muted">
+          I corsi scelti nell’altro modo restano salvati: se torni indietro li ritrovi. Si assegnano nella pagina <Link to="/corsi">Corsi</Link>.
+          {c.courseLink === 'class' ? ' I bambini che non sono in nessuna classe tengono i propri corsi.' : ''}
           {c.source === 'admin' ? ' Salvato su Supabase.' : c.source === 'local' ? ' Demo senza server: non viene salvato.' : ''}
         </div>
       </div>

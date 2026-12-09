@@ -12,7 +12,7 @@ import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
   const cls = useClasses();
-  const { kids, payNotices, can, courses, enrollments, toggleEnroll, replaceEnroll, school } = useStore();
+  const { kids, payNotices, can, courses, enrollments, kidEnrollments, courseLink, toggleEnroll, replaceEnroll, school } = useStore();
   const payMonth = retteMonth(Object.keys(payNotices));
   const [q, setQ] = useState('');
   // La scheda aperta sta nella cronologia: il tasto indietro del telefono la chiude
@@ -73,7 +73,9 @@ export function Bambini() {
   const mine = sel ? enrollments[sel.id] ?? [] : [];
   const preview = sel ? buildLines(sel, mine, courses, school, monthOf(DEFAULT_MONTH).label) : null;
   /** Altri bambini con almeno un corso, da cui copiare l'iscrizione (es. fratelli) */
-  const donors = sel ? kids.filter((k) => k.id !== sel.id && (enrollments[k.id] ?? []).length > 0) : [];
+  const donors = sel ? kids.filter((k) => k.id !== sel.id && (kidEnrollments[k.id] ?? []).length > 0) : [];
+  /** Corsi per classe (Impostazioni): il bambino in una classe ha i corsi della classe, non si spuntano qui. */
+  const selClass = sel && courseLink === 'class' ? classOfKid(cls, sel.id) : undefined;
 
   return (
     <section className="kids-page">
@@ -144,8 +146,17 @@ export function Bambini() {
             <div><div className="label">Presenza oggi</div>{sel.present ? 'Presente dalle ' + sel.ingresso : 'Assente'}</div>
             <div>
               <div className="label">Corsi</div>
-              {can('corsi') ? (
+              {selClass ? (
+                <div style={{ marginTop: 4 }}>
+                  <div>{courses.filter((c) => mine.includes(c.id)).map((c) => `${c.name} (${String(c.hours).replace('.', ',')} h/sett.)`).join(', ') || 'Nessun corso'}</div>
+                  <div className="small muted">
+                    Corsi della classe {selClass.name}: valgono per tutti i suoi bambini.
+                    {can('corsi') && <> Si cambiano nella pagina <Link to="/corsi" state={{ classes: true }}>Corsi</Link>.</>}
+                  </div>
+                </div>
+              ) : can('corsi') ? (
                 <>
+                  {courseLink === 'class' && <div className="small muted">Non è in nessuna classe: tiene i corsi scelti qui.</div>}
                   <div className="row wrap" style={{ gap: 8, marginTop: 6 }}>
                     {courses.map((c) => {
                       const on = mine.includes(c.id);
@@ -166,11 +177,11 @@ export function Bambini() {
                     {donors.length > 0 && (
                       <select
                         className="input" style={{ width: 'auto' }} value=""
-                        onChange={(e) => { if (e.target.value) replaceEnroll(sel.id, enrollments[Number(e.target.value)] ?? []); }}
+                        onChange={(e) => { if (e.target.value) replaceEnroll(sel.id, kidEnrollments[Number(e.target.value)] ?? []); }}
                         aria-label="Copia i corsi da un altro bambino"
                       >
                         <option value="">Copia i corsi da…</option>
-                        {donors.map((k) => <option key={k.id} value={k.id}>{k.name} ({(enrollments[k.id] ?? []).length})</option>)}
+                        {donors.map((k) => <option key={k.id} value={k.id}>{k.name} ({(kidEnrollments[k.id] ?? []).length})</option>)}
                       </select>
                     )}
                     <Link to="/corsi" state={{ assign: mine }} className="muted">Assegna a più bambini</Link>
