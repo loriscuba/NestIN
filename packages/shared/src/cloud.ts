@@ -376,6 +376,17 @@ export async function signInWithCode(code: string): Promise<string | null> {
   try {
     const { data, error } = await supabase.functions.invoke('family-code-login', { body: { code } });
     if (error) return fnError(error);
+    // La funzione restituisce un gettone monouso: la sessione si apre qui, dal telefono del genitore.
+    // Così il limite di Supabase sulle verifiche vale per ogni telefono e non per tutte le famiglie insieme.
+    if (data?.token_hash) {
+      for (let i = 0; i < 3; i++) {
+        const v = await supabase.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' });
+        if (!v.error) return null;
+        if (v.error.status !== 429 || i === 2) return v.error.status === 429 ? 'Troppi accessi in questo momento. Riprova tra un minuto.' : italian(v.error.message);
+        await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+      }
+    }
+    // Vecchia risposta (sessione già aperta dal server).
     const s = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
     return s.error ? italian(s.error.message) : null;
   } catch (e) {

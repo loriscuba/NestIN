@@ -73,14 +73,14 @@ Deno.serve(async (req) => {
         if (!email) throw new Error('famiglia senza account');
       }
     }
-    // Sessione senza password: link "magico" generato e verificato qui, nessuna email inviata.
+    // Sessione senza password: link "magico" generato qui, nessuna email inviata. Il gettone monouso
+    // (valido pochi minuti) lo verifica il telefono del genitore: il limite di Supabase sulle verifiche
+    // è per indirizzo IP, e verificando qui tutte le famiglie consumerebbero quello del server
+    // (prova di carico del 9/12: oltre ~30 accessi in pochi minuti rispondeva 429).
     const gl = await db.auth.admin.generateLink({ type: 'magiclink', email });
     if (gl.error) throw gl.error;
-    const anon = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
-    const v = await anon.auth.verifyOtp({ token_hash: gl.data.properties.hashed_token, type: 'magiclink' });
-    if (v.error || !v.data.session) throw v.error ?? new Error('sessione non creata');
     await db.from('family_codes').update({ last_used_at: new Date().toISOString() }).eq('family_id', familyId);
-    return reply({ access_token: v.data.session.access_token, refresh_token: v.data.session.refresh_token });
+    return reply({ token_hash: gl.data.properties.hashed_token });
   } catch (e) {
     console.error('family-code-login', e);
     return reply({ error: 'Non riesco ad aprire l’accesso adesso. Riprova tra poco.' }, 500);
