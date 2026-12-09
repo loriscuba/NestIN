@@ -19,7 +19,7 @@ import { todayWeekday } from '../courseSchedule';
 type Item = { c: SchoolClass; day: number; start: string; end: string; teacherIds: string[] };
 
 /** Maestre della classe: collegate alla classe o, con "maestre per bambino", ai suoi bambini. */
-function teachersOfClass(s: ClassesState, c: SchoolClass): string[] {
+export function teachersOfClass(s: Pick<ClassesState, 'links'>, c: SchoolClass): string[] {
   const ids = new Set<string>();
   for (const l of s.links) {
     if (l.classId === c.id) ids.add(l.teacherId);

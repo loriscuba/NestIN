@@ -241,9 +241,9 @@ mark.hit { background: #ffe066; color: inherit; border-radius: 4px; padding: 0 1
 .stack.dash-tiles { gap: 24px; }
 @media (min-width: 901px) {
   .page { width: 100%; }
-  .stack.dash-tiles { display: block; columns: 340px; column-gap: 16px; }
+  /* Griglia a righe: i riquadri della stessa riga partono alla stessa altezza e hanno la stessa altezza. */
+  .stack.dash-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; align-items: stretch; }
   .dash-tiles .dash-group { display: contents; }
-  .dash-tiles .card { break-inside: avoid; margin-bottom: 16px; }
 }
 
 /* Agenda settimanale delle classi (pagina /settimana) */
@@ -305,4 +305,21 @@ mark.hit { background: #ffe066; color: inherit; border-radius: 4px; padding: 0 1
 @media (min-width: 901px) and (max-width: 1280px) {
   .topstrip-chip span { display: none; }
   .topstrip-meteo .muted { display: none; }
+}
+
+/* Panoramica: Agenda di oggi (classi, corsi e colloqui in ordine di orario) */
+.dash-ag-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 48px; padding: 6px 0; border: 0; border-top: 1px solid var(--line-soft); background: transparent; text-align: left; font-size: 16px; color: inherit; }
+.dash-ag-row:first-of-type { border-top: 0; }
+button.dash-ag-row { cursor: pointer; }
+button.dash-ag-row:hover .dash-ag-main b { text-decoration: underline; }
+.dash-ag-time { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dash-ag-main { display: flex; flex-direction: column; min-width: 0; padding-left: 10px; border-left: 4px solid var(--navy); }
+.dash-ag-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.dash-ag-row.past { opacity: 0.5; }
+.dash-ag-row.next .dash-ag-time { color: var(--navy); }
+@media (min-width: 901px) { .dash-tiles .card.dash-agenda { grid-column: 1 / -1; } }
+@media (max-width: 600px) {
+  .dash-ag-row { grid-template-columns: 86px minmax(0, 1fr); }
+  .dash-ag-time { font-size: 14px; }
+  .dash-ag-tags { grid-column: 2; justify-content: flex-start; }
 }
