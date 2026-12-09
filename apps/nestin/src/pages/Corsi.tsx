@@ -70,10 +70,10 @@ export function Corsi() {
 
   const formFields = (
     <>
-          <label><span className="label">Nome</span><input className="input" placeholder="Es. Corso di Inglese" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          <label className="cf-name"><span className="label">Nome</span><input className="input" placeholder="Es. Corso di Inglese" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label><span className="label">Prezzo al mese (€)</span><input className="input" inputMode="decimal" placeholder="40" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
           <label><span className="label">Ore a settimana</span><input className="input" inputMode="decimal" placeholder="2" value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></label>
-          <label><span className="label">Descrizione</span><input className="input" placeholder="Es. Per i 3–5 anni" value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} /></label>
+          <label className="cf-desc"><span className="label">Descrizione</span><textarea className="input" rows={2} placeholder="Es. Per i 3–5 anni" value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} /></label>
           <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span className="label">Giorni della settimana</span>
             <div className="row wrap" style={{ gap: 6 }} role="group" aria-label="Giorni della settimana">
@@ -152,8 +152,8 @@ export function Corsi() {
         </div>
       </div>
 
-      <Modal open={editId != null} onClose={reset} title={`Modifica ${courses.find((c) => c.id === editId)?.name ?? 'corso'}`}>
-        <div className="course-form">
+      <Modal open={editId != null} onClose={reset} wide title={`Modifica ${courses.find((c) => c.id === editId)?.name ?? 'corso'}`}>
+        <div className="course-form in-modal">
           {editId != null && formFields}
           {editId != null && formFooter}
         </div>
