@@ -63,7 +63,8 @@ interface Store {
   diaryFlags: Record<number, DiaryFlags>;
   toggleDiaryFlag: (kidId: number, flag: keyof DiaryFlags) => void;
   courses: Course[];
-  saveCourse: (c: Course) => void;
+  /** Salva un corso del listino: restituisce il messaggio d'errore, o null se è salvato. */
+  saveCourse: (c: Course) => Promise<string | null>;
   removeCourse: (id: number) => void;
   /** Corsi di ogni bambino da usare ovunque: iscrizioni personali o corsi della classe (Impostazioni). */
   enrollments: Record<number, number[]>;
@@ -201,7 +202,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (c.courses) setCourses(c.courses);
     if (c.enrollments) setEnrollments(c.enrollments);
   };
-  const reloadCatalog = useCloudCatalog(courses, kidEnrollments, applyCloud, setCatError, can('corsi') || can('fatturazione'));
+  const catalog = useCloudCatalog(courses, kidEnrollments, applyCloud, setCatError, can('corsi') || can('fatturazione'));
+  const reloadCatalog = catalog.reload;
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
   /** Amministratore collegato: le famiglie importate da XML vanno scritte su Supabase. */
   const cloudAdmin = billing && !!supabase;
 
@@ -276,7 +280,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         save(() => opsWrite.diaryFlags(kidId, next), 'il diario');
       },
       courses,
-      saveCourse: (c) => setCourses((cs) => (cs.some((x) => x.id === c.id) ? cs.map((x) => (x.id === c.id ? c : x)) : [...cs, c])),
+      saveCourse: async (c) => {
+        const err = await catalogRef.current.writeCourse(c);
+        if (err) return err;
+        setCourses((cs) => (cs.some((x) => x.id === c.id) ? cs.map((x) => (x.id === c.id ? c : x)) : [...cs, c]));
+        return null;
+      },
       removeCourse: (id) => {
         setCourses((cs) => cs.filter((c) => c.id !== id));
         setEnrollments((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v.filter((c) => c !== id)])));
