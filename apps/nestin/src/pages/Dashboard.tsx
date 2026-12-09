@@ -229,6 +229,8 @@ export function Dashboard() {
               {showCorsi && can('corsi') && courses.length > 0 && !courses.some((c) => c.days?.length) && <> Scegli i giorni dei corsi nella pagina <button className="btn ghost" style={{ padding: 0, fontSize: 'inherit', minHeight: 0 }} onClick={() => nav('/corsi')}>Corsi</button>.</>}
             </div>
           )}
+          {agenda.length > 0 && (
+          <div className="dash-ag-list" style={{ ['--ag-rows' as string]: Math.ceil(agenda.length / 2) }}>
           {agenda.map((a, i) => {
             const past = live && (nextIdx === -1 || i < nextIdx);
             const running = live && !past && !!a.start && a.start <= now;
@@ -245,11 +247,14 @@ export function Dashboard() {
                 </span>
               </>
             );
-            const cn = `dash-ag-row${past ? ' past' : ''}${live && i === nextIdx ? ' next' : ''}`;
+            const colTop = i === Math.ceil(agenda.length / 2) ? ' col2' : '';
+            const cn = `dash-ag-row${past ? ' past' : ''}${live && i === nextIdx ? ' next' : ''}${colTop}`;
             return a.to
               ? <button key={a.key} className={cn} onClick={() => nav(a.to!)}>{body}</button>
               : <div key={a.key} className={cn}>{body}</div>;
           })}
+          </div>
+          )}
         </div>
       )}
 
