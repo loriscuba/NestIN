@@ -1,0 +1,158 @@
+{
+  "at": "2026-12-09T23:18:06.659Z",
+  "families": 200,
+  "loggedIn": 199,
+  "phaseSeconds": {
+    "A login a raffica": 33,
+    "B prenota a raffica": 5,
+    "C annulla": 3,
+    "D giro in 5 minuti": 310,
+    "E annulla": 52,
+    "F slot contesi": 12
+  },
+  "contested": {
+    "slots": 20,
+    "winners": 20,
+    "doubleBookings": 0
+  },
+  "summary": {
+    "A login a raffica | login": {
+      "n": 200,
+      "ok": 200,
+      "errs": {},
+      "p50": 18626,
+      "p95": 19995,
+      "max": 20368
+    },
+    "A login a raffica | verifica": {
+      "n": 522,
+      "ok": 48,
+      "errs": {
+        "429 {\"code\":429,\"error_code\":\"over_request_rate_limit\",\"msg\":\"Request rate limit reached\"}": 474
+      },
+      "p50": 194,
+      "p95": 836,
+      "max": 2725
+    },
+    "A2 login ripetuto | login": {
+      "n": 179,
+      "ok": 179,
+      "errs": {},
+      "p50": 1133,
+      "p95": 1633,
+      "max": 4002
+    },
+    "A2 login ripetuto | verifica": {
+      "n": 304,
+      "ok": 151,
+      "errs": {
+        "429 {\"code\":429,\"error_code\":\"over_request_rate_limit\",\"msg\":\"Request rate limit reached\"}": 153
+      },
+      "p50": 192,
+      "p95": 252,
+      "max": 567
+    },
+    "setup | kid": {
+      "n": 199,
+      "ok": 199,
+      "errs": {},
+      "p50": 202,
+      "p95": 549,
+      "max": 574
+    },
+    "setup | lista": {
+      "n": 1,
+      "ok": 1,
+      "errs": {},
+      "p50": 268,
+      "p95": 268,
+      "max": 268
+    },
+    "B prenota a raffica | lista": {
+      "n": 199,
+      "ok": 199,
+      "errs": {},
+      "p50": 1910,
+      "p95": 3257,
+      "max": 3286
+    },
+    "B prenota a raffica | prenota": {
+      "n": 199,
+      "ok": 199,
+      "errs": {},
+      "p50": 777,
+      "p95": 2650,
+      "max": 2887
+    },
+    "C annulla | annulla": {
+      "n": 199,
+      "ok": 199,
+      "errs": {},
+      "p50": 219,
+      "p95": 1041,
+      "max": 1406
+    },
+    "D giro in 5 minuti | login": {
+      "n": 199,
+      "ok": 199,
+      "errs": {},
+      "p50": 1374,
+      "p95": 14173,
+      "max": 21500
+    },
+    "D giro in 5 minuti | verifica": {
+      "n": 199,
+      "ok": 196,
+      "errs": {
+        "403 {\"code\":403,\"error_code\":\"otp_expired\",\"msg\":\"Email link is invalid or has expired\"}": 3
+      },
+      "p50": 217,
+      "p95": 2899,
+      "max": 14736
+    },
+    "D giro in 5 minuti | lista": {
+      "n": 199,
+      "ok": 199,
+      "errs": {},
+      "p50": 221,
+      "p95": 1921,
+      "max": 10039
+    },
+    "D giro in 5 minuti | prenota": {
+      "n": 199,
+      "ok": 199,
+      "errs": {},
+      "p50": 219,
+      "p95": 1790,
+      "max": 9648
+    },
+    "E annulla | annulla": {
+      "n": 199,
+      "ok": 188,
+      "errs": {
+        "-1 TimeoutError": 11
+      },
+      "p50": 1735,
+      "p95": 30000,
+      "max": 30001
+    },
+    "F slot contesi | prenota": {
+      "n": 199,
+      "ok": 20,
+      "errs": {
+        "400 {\"code\":\"P0001\",\"details\":null,\"hint\":null,\"message\":\"Orario già prenotato da un'altra famiglia: sceglietene un altr": 179
+      },
+      "p50": 8316,
+      "p95": 12223,
+      "max": 12416
+    },
+    "G annulla | annulla": {
+      "n": 20,
+      "ok": 20,
+      "errs": {},
+      "p50": 14619,
+      "p95": 14681,
+      "max": 14681
+    }
+  }
+}
