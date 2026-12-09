@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import {
-  BOOKING_META, MENU_WEEK, SCHEDULE, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, classSchedule, classShortName, eur, fmtDate, invoiceDeadline, itDate, groupName, loadMeTeacher,
+  BOOKING_META, MENU_WEEK, teacherColor, SCHEDULE, SCHOOL_MONTHS, SECTIONS, SECTION_IDS, classSchedule, classShortName, eur, fmtDate, invoiceDeadline, itDate, groupName, loadMeTeacher,
   meetingsToday, monthOf, num, realToday, rettaOf, slotOfTeacher, useClasses, useCloud, useMeetings
 } from '@nestin/shared';
 import { useStore } from '../store';
@@ -107,7 +107,7 @@ export function Dashboard() {
     }),
     ...todayMeetings.map((s): AgendaItem => ({
       key: `m${s.id}`, start: s.time, end: plusMins(s.time, s.mins || 15), kind: 'Colloquio', to: '/agenda',
-      title: `Colloquio · ${kidName(s.booking!.kidId)}`, color: SECTIONS[s.sec]?.color,
+      title: `Colloquio · ${kidName(s.booking!.kidId)}`, color: teacherColor(s.teacherId, cls),
       meta: [groupName(cls, s.sec, s.classId, s.booking!.kidId), s.teacherName].filter(Boolean).join(' · '),
       status: BOOKING_META[s.booking!.status]
     }))

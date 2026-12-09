@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Kid, MeetingSlot } from '@nestin/shared';
+import { teacherColor, type Kid, type MeetingSlot } from '@nestin/shared';
 
 const toDate = (iso: string) => new Date(iso + 'T00:00:00Z');
 export const fmtShort = (s: Pick<MeetingSlot, 'date' | 'time'>) =>
@@ -207,6 +207,37 @@ export function ForceSibling({ slot, kid, kids, slots, today, onForce, onClose }
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Amministratore: "Tutte le maestre" + una linguetta per maestra, con il suo colore
+ * (lo stesso degli slot nell'Agenda) e quanti colloqui ha prenotati su quanti slot.
+ */
+export function TeacherChips({ teachers, slots, pick, setPick, today }: {
+  teachers: { id: string; name: string }[];
+  slots: MeetingSlot[];
+  pick: string;
+  setPick: (id: string) => void;
+  today: string;
+}) {
+  const future = slots.filter((s) => s.date >= today);
+  const booked = (l: MeetingSlot[]) => l.filter((s) => s.booking && s.booking.status !== 'rifiutato').length;
+  return (
+    <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="Maestra">
+      <button className={`chip${pick === '' ? ' on' : ''}`} onClick={() => setPick('')}>Tutte le maestre</button>
+      {teachers.map((t) => {
+        const mine = future.filter((s) => s.teacherId === t.id);
+        return (
+          <button key={t.id} className={`chip teacher-chip${pick === t.id ? ' on' : ''}`} onClick={() => setPick(t.id)}
+            title={`${booked(mine)} prenotati su ${mine.length} slot futuri`}>
+            <span className="t-dot" style={{ background: teacherColor(t.id, { teachers }) }} aria-hidden />
+            {t.name}
+            {mine.length > 0 && <span className="small muted"> {booked(mine)}/{mine.length}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }

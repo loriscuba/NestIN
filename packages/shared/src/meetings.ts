@@ -113,14 +113,21 @@ export const isFree = (s: MeetingSlot): boolean => !s.booking || s.booking.statu
 export const fmtDate = (iso: string): string =>
   new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
+const B = { teacherId: 'demo-bea', teacherName: 'Teacher Bea' };
+const C = { teacherId: 'demo-chiara', teacherName: 'Teacher Chiara' };
+const T = { teacherId: 'demo-beatrice', teacherName: 'Teacher Beatrice' };
 const INITIAL: MeetingSlot[] = [
-  { id: 1, sec: 'farm', date: '2026-10-03', time: '16:30', mins: 20, booking: { kidId: 2, status: 'confermato' } },
-  { id: 2, sec: 'farm', date: '2026-10-07', time: '16:30', mins: 20, booking: { kidId: 3, status: 'attesa' } },
-  { id: 3, sec: 'farm', date: '2026-10-07', time: '16:50', mins: 20 },
-  { id: 4, sec: 'farm', date: '2026-10-07', time: '17:10', mins: 20 },
-  { id: 5, sec: 'farm', date: '2026-10-09', time: '16:30', mins: 20 },
-  { id: 6, sec: 'jungle', date: '2026-10-08', time: '16:45', mins: 20 },
-  { id: 7, sec: 'ocean', date: '2026-10-08', time: '17:00', mins: 20 }
+  { id: 1, sec: 'farm', date: '2026-10-03', time: '16:30', mins: 20, ...B, booking: { kidId: 2, status: 'confermato' } },
+  { id: 2, sec: 'farm', date: '2026-10-07', time: '16:30', mins: 20, ...B, booking: { kidId: 3, status: 'attesa' } },
+  { id: 3, sec: 'farm', date: '2026-10-07', time: '16:50', mins: 20, ...B },
+  { id: 4, sec: 'farm', date: '2026-10-07', time: '17:10', mins: 20, ...B },
+  { id: 5, sec: 'farm', date: '2026-10-09', time: '16:30', mins: 20, ...B },
+  { id: 6, sec: 'jungle', date: '2026-10-08', time: '16:45', mins: 20, ...C },
+  { id: 7, sec: 'ocean', date: '2026-10-08', time: '17:00', mins: 20, ...T },
+  { id: 8, sec: 'jungle', date: '2026-10-07', time: '16:30', mins: 20, ...C, booking: { kidId: 5, status: 'confermato' } },
+  { id: 9, sec: 'jungle', date: '2026-10-07', time: '16:50', mins: 20, ...C },
+  { id: 10, sec: 'ocean', date: '2026-10-07', time: '16:30', mins: 20, ...T, booking: { kidId: 8, status: 'confermato' } },
+  { id: 11, sec: 'ocean', date: '2026-10-07', time: '17:10', mins: 20, ...T, booking: { kidId: 9, status: 'confermato' } }
 ];
 
 /**
@@ -225,12 +232,26 @@ const actions = {
     save((s) => [...s, slot]);
     remote((sb) => sb.from('meeting_slots').insert(toRow(slot)));
   },
-  /** Crea tanti slot in un colpo (generazione automatica). */
-  addSlots: (drafts: SlotDraft[]) => {
+  /**
+   * Crea tanti slot in un colpo (generazione automatica) e dice quanti ne ha salvati davvero.
+   * Con Supabase aspetta la risposta: se il server ne rifiuta qualcuno torna il numero salvato e l'errore.
+   */
+  addSlots: async (drafts: SlotDraft[]): Promise<{ saved: number; error?: string }> => {
     const base = Date.now();
     const made = drafts.map((d, i) => ({ ...d, id: base + i }));
     save((s) => [...s, ...made]);
-    if (made.length) remote((sb) => sb.from('meeting_slots').insert(made.map(toRow)));
+    if (!made.length || source === 'local' || !supabase) return { saved: made.length };
+    try {
+      const r = await supabase.from('meeting_slots').insert(made.map(toRow)).select('id');
+      const saved = r.data?.length ?? 0;
+      if (r.error) meetingsError = errText(r.error);
+      void reload();
+      return r.error ? { saved, error: errText(r.error) } : { saved };
+    } catch (e) {
+      meetingsError = errText(e);
+      void reload();
+      return { saved: 0, error: errText(e) };
+    }
   },
   removeSlots: (ids: number[]) => {
     save((s) => s.filter((x) => !ids.includes(x.id)));
@@ -317,6 +338,18 @@ export function useMeetings() {
 export function slotOfTeacher(s: MeetingSlot, teacherId: string, cls: ClassesState): boolean {
   if (s.teacherId) return s.teacherId === teacherId;
   return classesOfTeacher(cls, teacherId).some((c) => c.sec === s.sec);
+}
+
+/** Colori delle maestre nei colloqui (uno per maestra, nell'ordine dell'elenco maestre). */
+export const TEACHER_COLORS = ['#2a7bbf', '#d9480f', '#2f9e44', '#9c36b5', '#e0a21a', '#0c8599', '#c2255c', '#5c7cfa', '#868e96'];
+/** Colore della maestra: stesso colore in tutte le pagine dei colloqui. */
+export function teacherColor(teacherId: string | undefined, cls: { teachers: { id: string }[] }): string {
+  if (!teacherId) return '#17305e';
+  const i = cls.teachers.findIndex((t) => t.id === teacherId);
+  if (i >= 0) return TEACHER_COLORS[i % TEACHER_COLORS.length];
+  let h = 0;
+  for (const ch of teacherId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TEACHER_COLORS[h % TEACHER_COLORS.length];
 }
 
 /**
