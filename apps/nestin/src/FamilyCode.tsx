@@ -111,7 +111,10 @@ export function waAppLink(phone: string | null, text: string): string {
   return `whatsapp://send?${phone ? `phone=${phone}&` : ''}text=${encodeURIComponent(text)}`;
 }
 
-/** Nome fisso della scheda: dal secondo invio in poi il browser riusa la stessa scheda di WhatsApp Web invece di aprirne un'altra. */
+/**
+ * Nome fisso della scheda. Nota: WhatsApp Web si isola dalla pagina che lo apre (Cross-Origin-Opener-Policy),
+ * quindi il browser non riesce a riusare la scheda e ne apre una nuova a ogni invio. Senza schede: App WhatsApp.
+ */
 const WA_WINDOW = 'nestin-whatsapp';
 const WA_PREF = 'nestin.whatsappComputer';
 type WaTarget = 'web' | 'app';
@@ -222,14 +225,14 @@ export function FamilyCode({ kidId, kidName, contatto, emails = [] }: { kidId: n
             <div className="small row wrap" style={{ gap: 12, alignItems: 'center' }}>
               <span className="muted">Su questo computer usate:</span>
               <label style={{ cursor: 'pointer' }}>
-                <input type="radio" name="wa-target" checked={waTarget === 'web'} onChange={() => chooseWaTarget('web')} /> WhatsApp Web
+                <input type="radio" name="wa-target" checked={waTarget === 'web'} onChange={() => chooseWaTarget('web')} /> WhatsApp Web (nuova scheda)
               </label>
               <label style={{ cursor: 'pointer' }}>
-                <input type="radio" name="wa-target" checked={waTarget === 'app'} onChange={() => chooseWaTarget('app')} /> App WhatsApp
+                <input type="radio" name="wa-target" checked={waTarget === 'app'} onChange={() => chooseWaTarget('app')} /> App WhatsApp (consigliata)
               </label>
               <span className="muted" style={{ flexBasis: '100%' }}>
                 {waTarget === 'web'
-                  ? 'WhatsApp Web si apre sempre nella stessa scheda. Se avete già WhatsApp Web aperto in un’altra scheda, chiudetela e usate quella aperta da NestIN.'
+                  ? 'WhatsApp Web apre una scheda nuova a ogni invio (WhatsApp non permette di riusare quella già aperta). Chiudete le schede vecchie, oppure scegliete App WhatsApp: si apre nell’app già aperta, senza schede.'
                   : 'Il messaggio si apre nell’app WhatsApp del computer, se è installata.'}
               </span>
             </div>
