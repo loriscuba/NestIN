@@ -5,7 +5,7 @@ import {
   COSTI_DEFAULT, DEMO_DATE_SHORT, INITIAL_ABSENCES_MON, INITIAL_DIARY, INITIAL_DIARY_FLAGS, INITIAL_KIDS, INITIAL_NOTICES, INITIAL_PAY, MEAL_COST_DEFAULT,
   type DiaryEntry, type DiaryFlags, type Kid, type Notice, type NoticeTarget, type PayStatus
 } from '@nestin/shared';
-import { SECTION_IDS, etaDa, billState as billStateOf, buildNotice, invoiceFromNotice, noticeKey, realToday, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type BillState, type Invoice, type PaymentNotice } from '@nestin/shared';
+import { SECTION_IDS, classActions, effectiveEnrollments, useClasses, type CourseLink, etaDa, billState as billStateOf, buildNotice, invoiceFromNotice, noticeKey, realToday, supabase, useCloud, useIssuedInvoices, usePaymentNotices, type BillState, type Invoice, type PaymentNotice } from '@nestin/shared';
 import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 import { usePerms, type PermKey } from './permissions';
@@ -65,7 +65,12 @@ interface Store {
   courses: Course[];
   saveCourse: (c: Course) => void;
   removeCourse: (id: number) => void;
+  /** Corsi di ogni bambino da usare ovunque: iscrizioni personali o corsi della classe (Impostazioni). */
   enrollments: Record<number, number[]>;
+  /** Iscrizioni spuntate bambino per bambino (restano salvate anche con i corsi per classe). */
+  kidEnrollments: Record<number, number[]>;
+  /** Come si collegano i corsi: al bambino o alla classe */
+  courseLink: CourseLink;
   toggleEnroll: (kidId: number, courseId: number) => void;
   /** Assegna (on) o toglie (off) in un colpo solo uno o più corsi a uno o più bambini */
   setEnroll: (kidIds: number[], courseIds: number[], on: boolean) => void;
@@ -142,7 +147,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [diary, setDiary] = useState(INITIAL_DIARY);
   const [diaryFlags, setDiaryFlags] = useState(INITIAL_DIARY_FLAGS);
   const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
-  const [enrollments, setEnrollments] = useState<Record<number, number[]>>(INITIAL_ENROLLMENTS);
+  const [kidEnrollments, setEnrollments] = useState<Record<number, number[]>>(INITIAL_ENROLLMENTS);
+  /** Con "corsi per classe" ogni bambino ha i corsi della sua classe; altrimenti le sue iscrizioni. */
+  const cls = useClasses();
+  const enrollments = useMemo(
+    () => effectiveEnrollments(cls, kids.map((k) => k.id), kidEnrollments),
+    [cls.courseLink, cls.classCourses, cls.classes, kids, kidEnrollments] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const [payers, setPayers] = useState<Record<number, Payer>>(INITIAL_PAYERS);
   /** Dati di chi emette le fatture: su Supabase, condivisi con NestApp. */
   const billing = cloud.role === 'staff' && can('fatturazione');
@@ -190,7 +201,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (c.courses) setCourses(c.courses);
     if (c.enrollments) setEnrollments(c.enrollments);
   };
-  const reloadCatalog = useCloudCatalog(courses, enrollments, applyCloud, setCatError, can('corsi') || can('fatturazione'));
+  const reloadCatalog = useCloudCatalog(courses, kidEnrollments, applyCloud, setCatError, can('corsi') || can('fatturazione'));
   /** Amministratore collegato: le famiglie importate da XML vanno scritte su Supabase. */
   const cloudAdmin = billing && !!supabase;
 
@@ -269,8 +280,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removeCourse: (id) => {
         setCourses((cs) => cs.filter((c) => c.id !== id));
         setEnrollments((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v.filter((c) => c !== id)])));
+        classActions.forgetCourse(id);
       },
       enrollments,
+      kidEnrollments,
+      courseLink: cls.courseLink,
       toggleEnroll: (kidId, courseId) =>
         setEnrollments((e) => {
           const cur = e[kidId] ?? [];
@@ -356,7 +370,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           id: Math.max(1000, ...kids.map((k) => k.id)) + 1, sec: SECTION_IDS[SECTION_IDS.length - 1], name: data.payer.name, eta: '—',
           nota: '', contatto: data.payer.name, delega: '—', present: false, ingresso: '—', soloCorsi: true, importato: true
         };
-        const enr = [...new Set([...(enrollments[kid.id] ?? []), ...courseIds])];
+        const enr = [...new Set([...(kidEnrollments[kid.id] ?? []), ...courseIds])];
         if (cloudAdmin) {
           // Tutto su Supabase: famiglia (intestatario), bambino, prestazioni, iscrizioni; poi si rilegge.
           const sb = supabase!;
@@ -458,7 +472,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       syncError: invError ?? extrasError ?? pn.syncError ?? catError ?? opsError
     }),
-    [role, canRole, kids, kidsView, att, live, pay, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, payers, school, invoices, invError, pn.notices, pn.syncError, catError, opsError, cloudAdmin, cloud.role, extras, plans, extrasError]
+    [role, canRole, kids, kidsView, att, live, pay, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, kidEnrollments, cls.courseLink, payers, school, invoices, invError, pn.notices, pn.syncError, catError, opsError, cloudAdmin, cloud.role, extras, plans, extrasError]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
