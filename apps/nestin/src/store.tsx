@@ -9,7 +9,8 @@ import { SECTION_IDS, classActions, effectiveEnrollments, useClasses, type Cours
 import type { ImportedInvoice } from './importXml';
 import { useCloudCatalog, type CloudCatalog } from './cloudSync';
 import { usePerms, type PermKey } from './permissions';
-import { opsWrite, useOpsCloud, type NoticeAsk, type OpsData } from './opsSync';
+import { opsWrite, todayRome, useOpsCloud, type NoticeAsk, type OpsData } from './opsSync';
+import { demoAttendanceToday, markAttendance, useDemoAttendanceVersion } from './attendance';
 import { useBillingExtras, type ExtraDraft } from './extrasSync';
 import { billLines as billLinesOf, type BillingExtra, type MonthRange } from '@nestin/shared';
 
@@ -46,7 +47,8 @@ interface Store {
   can: (key: PermKey) => boolean;
   kids: Kid[];
   togglePresent: (id: number) => void;
-  allPresent: (sec: Kid['sec']) => void;
+  /** Segna presenti (oggi) i bambini indicati che non lo sono ancora. */
+  allPresent: (ids: number[]) => void;
   /** Vecchio stato rette (fee_status): non più usato dalle pagine, resta per compatibilità. */
   pay: Record<number, PayStatus>;
   attGen: boolean;
@@ -193,10 +195,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     clearTimeout(debounce.current[key]);
     debounce.current[key] = setTimeout(() => save(() => opsWrite.setting(key, section, value), 'il valore'), 500);
   };
-  const kidsView = useMemo(
-    () => (att ? kids.map((k) => ({ ...k, present: att[k.id]?.present ?? false, ingresso: att[k.id]?.ingresso ?? '—' })) : kids),
-    [kids, att]
-  );
+  /** Demo senza server: le presenze segnate (anche da Agenda settimanale) stanno in attendance.ts. */
+  const demoAttVer = useDemoAttendanceVersion();
+  const kidsView = useMemo(() => {
+    if (att) return kids.map((k) => ({ ...k, present: att[k.id]?.present ?? false, ingresso: att[k.id]?.ingresso ?? '—' }));
+    const d = demoAttendanceToday();
+    return kids.map((k) => (d[k.id] ? { ...k, present: d[k.id].present, ingresso: d[k.id].ingresso } : k));
+  }, [kids, att, demoAttVer]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Personale collegato: anagrafica, listino e iscrizioni da Supabase (nel browser non si salva niente). */
   const applyCloud = (c: Partial<CloudCatalog>) => {
     if (c.kids) setKids(c.kids);
@@ -239,17 +244,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           save(() => opsWrite.attendance([{ kid_id: id, ...row }]), 'la presenza');
           return;
         }
-        setKids((ks) => ks.map((k) => (k.id === id ? { ...k, present: !k.present, ingresso: !k.present ? '08:45' : '—' } : k)));
+        const k = kidsView.find((x) => x.id === id);
+        void markAttendance(false, todayRome(), [id], !k?.present, (kid) => cls.classes.find((c) => c.kidIds.includes(kid))?.id ?? null);
       },
-      allPresent: (sec) => {
+      allPresent: (ids) => {
+        const want = new Set(ids);
         if (att) {
-          const rows = kidsView.filter((k) => k.sec === sec && !k.present).map((k) => ({ kid_id: k.id, present: true, ingresso: nowIngresso() }));
+          const rows = kidsView.filter((k) => want.has(k.id) && !k.present).map((k) => ({ kid_id: k.id, present: true, ingresso: nowIngresso() }));
           if (!rows.length) return;
           setAtt({ ...att, ...Object.fromEntries(rows.map((r) => [r.kid_id, { present: true, ingresso: r.ingresso }])) });
           save(() => opsWrite.attendance(rows), 'le presenze');
           return;
         }
-        setKids((ks) => ks.map((k) => (k.sec === sec && !k.present ? { ...k, present: true, ingresso: '08:45' } : k)));
+        void markAttendance(false, todayRome(), kidsView.filter((k) => want.has(k.id) && !k.present).map((k) => k.id), true,
+          (kid) => cls.classes.find((c) => c.kidIds.includes(kid))?.id ?? null);
       },
       pay,
       attGen, genAtt: () => { setAttGen(true); save(() => opsWrite.setting('attestazioni', 'rette', true), 'le attestazioni'); },
@@ -484,7 +492,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       syncError: invError ?? extrasError ?? pn.syncError ?? catError ?? opsError
     }),
-    [role, canRole, kids, kidsView, att, live, pay, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, kidEnrollments, cls.courseLink, payers, school, invoices, invError, pn.notices, pn.syncError, catError, opsError, cloudAdmin, cloud.role, extras, plans, extrasError]
+    [role, canRole, kids, kidsView, att, live, pay, attGen, absMon, costoPasto, costi, notices, diary, diaryFlags, courses, enrollments, kidEnrollments, cls.courseLink, payers, school, invoices, invError, pn.notices, pn.syncError, catError, opsError, cloudAdmin, cloud.role, extras, plans, extrasError, cls.classes]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
