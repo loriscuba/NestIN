@@ -38,6 +38,10 @@ export interface Kid {
   cf?: string;
   /** Secondo contatto (es. l'altro genitore) */
   contatto2?: string;
+  /** Email del contatto principale (per mandare il codice NestApp) */
+  email?: string;
+  /** Email del secondo contatto */
+  email2?: string;
   /** Famiglia su Supabase (fratelli = stessa famiglia, stesso codice NestApp). Non sta in info. */
   familyId?: number | null;
 }

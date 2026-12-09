@@ -54,6 +54,8 @@ Nel codice e nel workflow ci sono solo URL e chiave pubblica (publishable). Mai 
   che resta salvata sul telefono. Un codice per famiglia, valido per tutti i figli e su più telefoni.
 - Protezione: 8 tentativi sbagliati in 15 minuti dallo stesso indirizzo → blocco temporaneo.
 - Gestione codici: funzione `functions/family-code` (solo Amministratore attivo).
+- Invio per email (singolo o massivo, con report): funzione `functions/family-code-email` (Brevo API, segreti
+  `BREVO_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME`). Vedi `docs/codice-famiglia-email.md`.
 
 ## NestApp: notifiche push
 

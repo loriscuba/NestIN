@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { SECTIONS, classOfKid, eur2, initials, useClasses } from '@nestin/shared';
+import { SECTIONS, classOfKid, eur2, initials, isAdmin, useClasses, useCloud } from '@nestin/shared';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
-import { FamilyCode } from '../FamilyCode';
+import { FamilyCode, kidEmails } from '../FamilyCode';
+import { FamilyCodeEmailBulk } from '../FamilyCodeEmailBulk';
 import { retteMonth } from './Rette';
 import { Modal } from '../Modal';
 import { VociManuali } from './PrestazioniUnaTantum';
@@ -12,7 +13,10 @@ import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
 
 export function Bambini() {
   const cls = useClasses();
-  const { kids, payNotices, can, courses, enrollments, kidEnrollments, courseLink, toggleEnroll, replaceEnroll, school } = useStore();
+  const { kids, payNotices, can, courses, enrollments, kidEnrollments, courseLink, toggleEnroll, replaceEnroll, school, payers } = useStore();
+  const admin = isAdmin(useCloud());
+  /** Finestra "Codici via email" (invio massivo del codice NestApp) */
+  const [bulkMail, setBulkMail] = useState(false);
   const payMonth = retteMonth(Object.keys(payNotices));
   const [q, setQ] = useState('');
   // La scheda aperta sta nella cronologia: il tasto indietro del telefono la chiude
@@ -82,7 +86,10 @@ export function Bambini() {
       <div className="card" style={{ padding: 20, gap: 10 }}>
         <div className="row between wrap" style={{ gap: 10 }}>
           <label className="label" htmlFor="cerca">Cerca un bambino</label>
-          {canEdit && <button className="btn primary sm" onClick={() => openEdit()}>+ Nuovo bambino</button>}
+          <div className="row wrap" style={{ gap: 8 }}>
+            {admin && <button className="btn outline sm" onClick={() => setBulkMail(true)}>✉️ Codici NestApp via email</button>}
+            {canEdit && <button className="btn primary sm" onClick={() => openEdit()}>+ Nuovo bambino</button>}
+          </div>
         </div>
         <input id="cerca" className="input" placeholder="Nome o cognome" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="kid-grid">
@@ -101,6 +108,17 @@ export function Bambini() {
         </div>
         {list.length === 0 && <div className="muted">Nessun bambino trovato.</div>}
       </div>
+
+      {admin && (
+        <Modal
+          open={bulkMail && !sel && !editing}
+          onClose={() => setBulkMail(false)}
+          labelledBy="codici-email"
+          title={<span className="big" style={{ fontSize: 22 }}>Codici NestApp via email</span>}
+        >
+          {bulkMail && <FamilyCodeEmailBulk kids={kids} payers={payers} onOpenKid={openKid} />}
+        </Modal>
+      )}
 
       <Modal
         open={editing && (selId == null || !!editKid)}
@@ -140,8 +158,8 @@ export function Bambini() {
             )}
             <div style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 12 }}><div className="label">Allergie e note</div>{sel.nota || '—'}</div>
             {sel.nascita && <div><div className="label">Data di nascita</div>{new Date(sel.nascita + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</div>}
-            <div><div className="label">Contatto principale</div>{sel.contatto || '—'}</div>
-            {sel.contatto2 && <div><div className="label">Secondo contatto</div>{sel.contatto2}</div>}
+            <div><div className="label">Contatto principale</div>{sel.contatto || '—'}{sel.email && <div className="small">{sel.email}</div>}</div>
+            {(sel.contatto2 || sel.email2) && <div><div className="label">Secondo contatto</div>{sel.contatto2 || '—'}{sel.email2 && <div className="small">{sel.email2}</div>}</div>}
             <div><div className="label">Deleghe al ritiro</div>{sel.delega}</div>
             <div><div className="label">Presenza oggi</div>{sel.present ? 'Presente dalle ' + sel.ingresso : 'Assente'}</div>
             <div>
@@ -203,7 +221,8 @@ export function Bambini() {
               </div>
             )}
             {can('fatturazione') && <VociManuali kidId={sel.id} />}
-            <FamilyCode kidId={sel.id} kidName={sel.name} contatto={sel.contatto} />
+            <FamilyCode kidId={sel.id} kidName={sel.name} contatto={sel.contatto}
+              emails={kidEmails(sel).length ? kidEmails(sel) : kidEmails({ email: payers[sel.id]?.email })} />
             {(can('rette') || can('fatturazione')) && <RettaScheda key={sel.id} kidId={sel.id} initialMonth={payMonth} />}
           </>
         )}

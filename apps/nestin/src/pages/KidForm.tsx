@@ -36,7 +36,7 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
     sec: kid?.sec ?? SECTION_IDS[0],
     nascita: kid?.nascita ?? '',
     cf: kid?.cf ?? '',
-    chi1: c1.chi, tel1: c1.tel, chi2: c2.chi, tel2: c2.tel,
+    chi1: c1.chi, tel1: c1.tel, chi2: c2.chi, tel2: c2.tel, email1: kid?.email ?? '', email2: kid?.email2 ?? '',
     delega: kid?.delega && kid.delega !== '—' ? kid.delega : '',
     nota: kid?.nota ?? '',
     soloCorsi: !!kid?.soloCorsi,
@@ -70,12 +70,15 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
     if (busy) return;
     if (!f.name.trim()) { setErr('Scrivete nome e cognome del bambino.'); return; }
     if (pickClass && f.classId == null) { setErr('Scegliete la classe del bambino.'); return; }
+    const badMail = [f.email1, f.email2].map((e) => e.trim()).find((e) => e && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e));
+    if (badMail) { setErr(`L’email “${badMail}” non sembra valida.`); return; }
     setBusy(true); setErr(null);
     // "Famiglia propria": resta quella attuale se è solo sua, altrimenti nessuna (il codice NestApp ne crea una nuova)
     const target = f.familyId ?? (ownFamilyOnlyMe ? kid!.familyId! : null);
     const draft: KidDraft = {
       id: kid?.id, name: f.name, sec, nascita: f.nascita || undefined, cf: f.cf,
       nota: f.nota, contatto: joinContatto(f.chi1, f.tel1), contatto2: joinContatto(f.chi2, f.tel2),
+      email: f.email1, email2: f.email2,
       delega: f.delega, soloCorsi: f.soloCorsi,
       familyId: target === (kid?.familyId ?? null) ? undefined : target,
       payer: billing ? {
@@ -135,7 +138,8 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
           <input className="input" style={{ flex: '1 1 140px' }} list="kid-chi" aria-label="Chi (contatto principale)" placeholder="Mamma, Papà…" value={f.chi1} onChange={(e) => set('chi1', e.target.value)} />
           <input className="input" style={{ flex: '2 1 180px' }} type="tel" inputMode="tel" aria-label="Cellulare (contatto principale)" placeholder="Cellulare" value={f.tel1} onChange={(e) => set('tel1', e.target.value)} />
         </div>
-        <span className="muted small">Il cellulare serve anche per mandare il codice famiglia su WhatsApp.</span>
+        <input className="input" type="email" inputMode="email" autoComplete="off" aria-label="Email (contatto principale)" placeholder="Email" value={f.email1} onChange={(e) => set('email1', e.target.value)} />
+        <span className="muted small">Cellulare ed email servono anche per mandare il codice famiglia (WhatsApp o email).</span>
       </fieldset>
       <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
         <legend className="label" style={{ padding: 0, marginBottom: 6 }}>Secondo contatto (facoltativo)</legend>
@@ -143,6 +147,7 @@ export function KidForm({ kid, onSaved, onCancel }: { kid?: Kid; onSaved: (id: n
           <input className="input" style={{ flex: '1 1 140px' }} list="kid-chi" aria-label="Chi (secondo contatto)" placeholder="Papà, Mamma…" value={f.chi2} onChange={(e) => set('chi2', e.target.value)} />
           <input className="input" style={{ flex: '2 1 180px' }} type="tel" inputMode="tel" aria-label="Cellulare (secondo contatto)" placeholder="Cellulare" value={f.tel2} onChange={(e) => set('tel2', e.target.value)} />
         </div>
+        <input className="input" type="email" inputMode="email" autoComplete="off" aria-label="Email (secondo contatto)" placeholder="Email" value={f.email2} onChange={(e) => set('email2', e.target.value)} />
       </fieldset>
       <datalist id="kid-chi">{CHI.map((c) => <option key={c} value={c} />)}</datalist>
 

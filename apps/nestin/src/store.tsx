@@ -26,6 +26,8 @@ export interface KidDraft {
   nota: string;
   contatto: string;
   contatto2?: string;
+  email?: string;
+  email2?: string;
   delega: string;
   soloCorsi?: boolean;
   /** Stessa famiglia di un fratello (codice NestApp condiviso); null = famiglia propria */
@@ -444,6 +446,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const eta = d.nascita ? etaDa(d.nascita) : prev?.eta ?? '—';
         const fields = {
           nascita: d.nascita || undefined, cf: d.cf?.trim().toUpperCase().replace(/\s+/g, '') || undefined, nota: d.nota.trim(), contatto: d.contatto.trim(), contatto2: d.contatto2?.trim() || undefined,
+          email: d.email?.trim().toLowerCase() || undefined, email2: d.email2?.trim().toLowerCase() || undefined,
           delega: d.delega.trim() || '—', soloCorsi: d.soloCorsi || undefined, eta
         };
         const merged: Kid = prev
