@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  meetingsToday, SECTIONS, SECTION_IDS, classesOfTeacher, groupWord, showSections, fmtDate, kidsOfTeacher, overlaps, planSlots,
+  meetingsToday, SECTION_IDS, classesOfTeacher, groupWord, fmtDate, kidsOfTeacher, overlaps, planSlots,
   type ClassesState, type Kid, type MeetingSlot, type SlotDraft
 } from '@nestin/shared';
 
@@ -131,7 +131,7 @@ interface Props {
   cls: ClassesState;
   kids: Kid[];
   existing: MeetingSlot[];
-  onCreate: (drafts: SlotDraft[]) => void;
+  onCreate: (drafts: SlotDraft[]) => Promise<{ saved: number; error?: string }>;
 }
 
 /**
@@ -153,7 +153,8 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const myClasses = classesOfTeacher(cls, teacherId);
   const myKids = kidsOfTeacher(cls, teacherId);
   const [target, setTarget] = useState<string>('');
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ text: string; tone: 'ok' | 'warn' | 'bad' } | null>(null);
+  const [busy, setBusy] = useState(false);
   const tgt = target || (myClasses[0] ? `class:${myClasses[0].id}` : 'kids');
 
   const perDate = byDay ? perDateAll : undefined;
@@ -172,27 +173,50 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
   const targetKids = targetClass ? targetClass.kidIds : myKids;
   const firstKid = kids.find((k) => targetKids.includes(k.id));
   const sec = targetClass?.sec ?? firstKid?.sec ?? SECTION_IDS[0];
+  /**
+   * Slot futuri che la maestra ha già per questo stesso gruppo (liberi o prenotati): contano per
+   * "uno slot per bambino", così una seconda generazione crea solo quelli che mancano.
+   */
+  const TODAY = meetingsToday();
+  const already = mine.filter((s) => s.date >= TODAY
+    && (targetClass ? s.classId === targetClass.id : s.classId == null)).length;
+  const missing = Math.max(0, targetKids.length - already);
   /** Regola: uno slot per bambino (più l'eventuale margine). Si usano i primi orari liberi, in ordine di giorno e ora. */
-  const wanted = extra < 0 ? free.length : targetKids.length + extra;
+  const wanted = extra < 0 ? free.length : missing + extra;
   const fresh = free.slice(0, wanted);
   const unused = free.length - fresh.length;
+  /** Orari liberi che non bastano per uno slot a ogni bambino. */
+  const short = extra >= 0 && fresh.length < missing ? missing - fresh.length : 0;
   const targetLabel = targetClass ? `la ${groupWord(cls.structure)} ${targetClass.name}` : `tutti i bambini assegnati a ${teacherName}`;
 
-  const create = () => {
+  const create = async () => {
+    if (short > 0 && !window.confirm(
+      `Ci sono ${targetKids.length} bambini ma con questi giorni e orari si possono creare solo ${fresh.length} slot: ne mancherebbero ${short}.\n\nCreare comunque i ${fresh.length} slot? (Poi potrai aggiungere altri giorni.)`
+    )) return;
     const drafts: SlotDraft[] = fresh.map((p) => ({
       sec, date: p.date, time: p.time, mins, teacherId, teacherName,
       ...(targetClass ? { classId: targetClass.id } : { kidIds: [...myKids] })
     }));
-    onCreate(drafts);
-    const more = drafts.length > targetKids.length ? `, ${drafts.length - targetKids.length} di margine` : '';
-    setDone(`Creati ${drafts.length} slot (uno per bambino${more}) per ${targetLabel}. Le famiglie li vedono subito in NestApp.`);
+    setBusy(true);
+    const r = await onCreate(drafts);
+    setBusy(false);
+    if (r.error || r.saved < drafts.length) {
+      setDone({ tone: 'bad', text: `Creati ${r.saved} slot su ${drafts.length}: ${drafts.length - r.saved} non sono stati salvati. ${r.error ?? ''}`.trim() });
+      return;
+    }
+    const total = already + r.saved;
+    const left = Math.max(0, targetKids.length - total);
+    setDone(left > 0
+      ? { tone: 'warn', text: `Creati ${r.saved} slot per ${targetLabel}. Ora ${teacherName} ha ${total} slot per ${targetKids.length} bambini: ne mancano ancora ${left}. Aggiungi altri giorni o allarga gli orari e crea di nuovo: verranno creati solo quelli che mancano.` }
+      : { tone: 'ok', text: `Creati ${r.saved} slot per ${targetLabel}: ora c’è uno slot per ognuno dei ${targetKids.length} bambini${total > targetKids.length ? ` (più ${total - targetKids.length} di margine)` : ''}. Le famiglie li vedono subito in NestApp.` });
     setDates([]); setPerDate({}); setStep(0);
   };
 
   const issues = [
     !dates.length && 'Scegli almeno un giorno.',
     !perDay && (byDay ? 'In almeno un giorno le fasce orarie sono troppo corte per la durata scelta.' : 'Le fasce orarie sono troppo corte per la durata scelta.'),
-    !targetKids.length && 'Non ci sono bambini a cui offrire gli slot: controlla classi e maestre in Classi.'
+    !targetKids.length && 'Non ci sono bambini a cui offrire gli slot: controlla classi e maestre in Classi.',
+    targetKids.length > 0 && extra >= 0 && missing + extra === 0 && `${teacherName} ha già uno slot per ognuno dei ${targetKids.length} bambini: non serve crearne altri (scegli “Slot in più” per aggiungere margine).`
   ].filter(Boolean) as string[];
   const stepOk = [dates.length > 0, perDay > 0, mins > 0, targetKids.length > 0, issues.length === 0 && fresh.length > 0];
 
@@ -211,6 +235,11 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
     <div key="t" className="stack" style={{ gap: 8 }}>
       <Duration mins={mins} setMins={setMins} gap={gap} setGap={setGap} />
       <div className="badge info" style={{ alignSelf: 'flex-start' }}>fino a {perDay} colloqui al giorno</div>
+      {dates.length > 0 && targetKids.length > 0 && (
+        <div className={`badge ${free.length < missing ? 'warn' : 'ok'}`} style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>
+          Con i giorni e gli orari scelti ci sono {free.length} orari liberi; ne servono {missing} (uno per bambino{already ? `, ${already} slot già creati` : ''}).
+        </div>
+      )}
     </div>,
     <div key="p" className="stack" style={{ gap: 8 }}>
       {myClasses.map((c) => (
@@ -235,12 +264,17 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
       <div className="small muted">Il margine lascia qualche scelta in più alle famiglie. Gli slot non prenotati si eliminano quando vuoi.</div>
     </div>,
     <div key="r" className="stack" style={{ gap: 8 }}>
-      <div><b>{fresh.length} slot</b> da {mins} min, uno per ognuno dei {targetKids.length} bambini ({targetLabel}){fresh.length > targetKids.length ? <>, più {fresh.length - targetKids.length} di margine</> : null}.</div>
+      {short > 0 && (
+        <div className="xml-warn" role="alert">
+          <b>Non bastano gli orari: si possono creare solo {fresh.length} slot su {missing}.</b> Ci sono {targetKids.length} bambini
+          {already ? ` e ${teacherName} ha già ${already} slot` : ''}: ne mancherebbero {short}. Aggiungi altri giorni o allarga gli orari
+          {mins > 10 ? ', oppure accorcia la durata' : ''} per avere uno slot per ogni bambino.
+        </div>
+      )}
+      {already > 0 && <div className="small muted">{teacherName} ha già {already} slot futuri per {targetLabel}: si creano solo quelli che mancano.</div>}
+      <div><b>{fresh.length} slot</b> da {mins} min per {targetLabel} ({targetKids.length} bambini){fresh.length > missing ? <>, di cui {fresh.length - missing} di margine</> : null}.</div>
       {unused > 0 && <div className="small muted">Bastano i primi orari: altri {unused} orari della tua disponibilità restano liberi e non vengono creati.</div>}
       {skipped > 0 && <div className="small muted">{skipped} orari saltati perché {teacherName} ha già uno slot in quel momento.</div>}
-      {fresh.length > 0 && fresh.length < targetKids.length && (
-        <div className="xml-warn">Ci sono {targetKids.length} bambini ma solo {fresh.length} orari liberi: aggiungi giorni o allarga gli orari per avere uno slot per ogni bambino.</div>
-      )}
       <div className="stack" style={{ gap: 4 }}>
         {[...new Set(fresh.map((p) => p.date))].map((d) => (
           <div key={d} className="small"><b>{fmtDate(d)}</b>: {fresh.filter((p) => p.date === d).map((p) => p.time).join(' · ')}</div>
@@ -259,7 +293,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
           <button type="button" className={`chip${!guided ? ' on' : ''}`} onClick={() => setGuided(false)}>Tutto insieme</button>
         </div>
       </div>
-      {done && <div className="badge ok" role="status" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{done}</div>}
+      {done && <div className={`badge ${done.tone}`} role={done.tone === 'ok' ? 'status' : 'alert'} style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{done.text}</div>}
 
       {guided ? (
         <>
@@ -276,7 +310,7 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
             {step > 0 && <button type="button" className="btn outline" onClick={() => setStep(step - 1)}>Indietro</button>}
             {step < 4
               ? <button type="button" className="btn primary" disabled={!stepOk[step]} onClick={() => { setDone(null); setStep(step + 1); }}>Avanti</button>
-              : <button type="button" className="btn primary" disabled={!stepOk[4]} onClick={create}>Crea {fresh.length} slot</button>}
+              : <button type="button" className="btn primary" disabled={!stepOk[4] || busy} onClick={() => void create()}>{busy ? 'Creo gli slot…' : short > 0 ? `Crea solo ${fresh.length} slot su ${missing}` : `Crea ${fresh.length} slot`}</button>}
           </div>
         </>
       ) : (
@@ -290,10 +324,10 @@ export function SlotWizard({ teacherId, teacherName, cls, kids, existing, onCrea
             </div>
           </div>
           <div className="stack" style={{ gap: 6 }}><div className="label">Riepilogo</div>{parts[4]}</div>
-          <div><button type="button" className="btn primary" disabled={!stepOk[4]} onClick={create}>Crea {fresh.length} slot</button></div>
+          <div><button type="button" className="btn primary" disabled={!stepOk[4] || busy} onClick={() => void create()}>{busy ? 'Creo gli slot…' : short > 0 ? `Crea solo ${fresh.length} slot su ${missing}` : `Crea ${fresh.length} slot`}</button></div>
         </>
       )}
-      <div className="small muted">{showSections(cls.structure) && <>Sezione di riferimento: {SECTIONS[sec].name}. </>}Gli slot già prenotati non vengono mai toccati.</div>
+      <div className="small muted">Gli slot già prenotati non vengono mai toccati.</div>
     </div>
   );
 }

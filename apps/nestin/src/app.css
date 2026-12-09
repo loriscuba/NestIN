@@ -370,3 +370,20 @@ button.dash-ag-row:hover .dash-ag-main b { text-decoration: underline; }
   .att-btns { flex: 1 1 100%; }
   .att-btns .att-btn { flex: 1; }
 }
+
+/* Colloqui per maestra: colore della maestra e maestre affiancate (una colonna per maestra) */
+.t-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; flex: none; }
+.teacher-chip { display: inline-flex; align-items: center; gap: 8px; }
+.t-sum-row { width: 100%; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.t-sum-row:hover { background: var(--cream); }
+.ag-side { gap: 8px; padding: 12px; }
+.ag-side.today { border-color: var(--sun); box-shadow: inset 0 0 0 2px var(--sun); }
+.ag-side-day { align-self: flex-start; border: 0; background: transparent; padding: 2px 4px; font-weight: 800; font-size: 17px; color: var(--navy); text-transform: capitalize; cursor: pointer; }
+.ag-side-day:hover { text-decoration: underline; }
+.ag-side-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ag-side-grid { display: grid; gap: 6px 8px; min-width: min-content; }
+.ag-side-row { display: contents; }
+.ag-side-h { font-weight: 700; padding: 6px 8px; border-top: 4px solid var(--navy); background: var(--cream); border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: sticky; top: 0; }
+.ag-side-h.ag-side-time { border-top-color: transparent; background: transparent; }
+.ag-side-time { position: sticky; left: 0; z-index: 1; background: #fff; padding: 6px 4px; font-variant-numeric: tabular-nums; }
+.ag-side-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

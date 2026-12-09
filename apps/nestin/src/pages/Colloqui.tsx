@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import {
-  BOOKING_META, DEMO_TEACHERS, SECTIONS, groupName, fmtDate, kidsOfTeacher, loadMeTeacher, meetingsToday, saveMeTeacher, slotOfTeacher, useClasses, useCloud, useMeetings,
+  BOOKING_META, DEMO_TEACHERS, groupName, fmtDate, kidsOfTeacher, teacherColor, loadMeTeacher, meetingsToday, saveMeTeacher, slotOfTeacher, useClasses, useCloud, useMeetings,
   type MeetingSlot
 } from '@nestin/shared';
 import { useStore } from '../store';
 import { SlotWizard } from './SlotWizard';
-import { BookedActions, ForceKidPicker, ForceSibling, ForcedBadge } from './MeetingActions';
+import { BookedActions, ForceKidPicker, ForceSibling, ForcedBadge, TeacherChips } from './MeetingActions';
 
 export function Colloqui() {
   const { kids, role } = useStore();
@@ -38,20 +38,23 @@ export function Colloqui() {
   const audience = (s: MeetingSlot) => {
     if (s.kidIds) return `${s.kidIds.length} bambini di ${s.teacherName ?? 'una maestra'}`;
     if (s.classId != null) return `${cls.structure === 'solo_sezioni' ? 'Sezione' : 'Classe'} ${cls.classes.find((c) => c.id === s.classId)?.name ?? '—'}`;
-    return cls.structure === 'solo_classi' ? groupName(cls, s.sec, s.classId) : `Sezione ${SECTIONS[s.sec].name}`;
+    return s.teacherName ? `Bambini di ${s.teacherName}` : 'Slot senza maestra';
   };
+
+  /** Amministratore, tutte le maestre: per ognuna bambini, slot futuri, prenotati e slot che mancano. */
+  const summary = admin && !meId ? cls.teachers.map((t) => {
+    const ts = slots.filter((s) => s.teacherId === t.id && s.date >= TODAY);
+    const kidsN = kidsOfTeacher(cls, t.id).length;
+    const booked = ts.filter((s) => s.booking && s.booking.status !== 'rifiutato').length;
+    return { t, kidsN, total: ts.length, booked, missing: Math.max(0, kidsN - ts.length) };
+  }).filter((r) => r.kidsN > 0 || r.total > 0) : [];
 
   return (
     <section className="stack">
       {error && <div className="badge bad" role="alert" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{error}</div>}
       {cls.cloudError && <div className="badge warn" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{cls.cloudError}</div>}
       {admin ? (
-        <div className="row wrap" style={{ gap: 8 }}>
-          <button className={`chip${pick === '' ? ' on' : ''}`} onClick={() => setPick('')}>Tutte le maestre</button>
-          {cls.teachers.map((t) => (
-            <button key={t.id} className={`chip${pick === t.id ? ' on' : ''}`} onClick={() => setPick(t.id)}>{t.name}</button>
-          ))}
-        </div>
+        <TeacherChips teachers={cls.teachers} slots={slots} pick={pick} setPick={setPick} today={TODAY} />
       ) : !loggedTeacher && (
         <label className="row" style={{ gap: 8 }}>
           <span className="label">Demo: stai usando NestIN come</span>
@@ -59,6 +62,26 @@ export function Colloqui() {
             {DEMO_TEACHERS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </label>
+      )}
+
+      {summary.length > 0 && (
+        <div className="card">
+          <h2>Slot per maestra</h2>
+          <div className="table-head" style={{ gridTemplateColumns: 'minmax(0,3fr) repeat(4, minmax(0,1fr))' }}>
+            <span>Maestra</span><span>Bambini</span><span>Slot futuri</span><span>Prenotati</span><span>Mancano</span>
+          </div>
+          {summary.map((r) => (
+            <button key={r.t.id} className="table-row t-sum-row" style={{ gridTemplateColumns: 'minmax(0,3fr) repeat(4, minmax(0,1fr))' }}
+              onClick={() => setPick(r.t.id)} title={`Apri gli slot di ${r.t.name}`}>
+              <span><span className="t-dot" style={{ background: teacherColor(r.t.id, cls) }} aria-hidden /> <b>{r.t.name}</b></span>
+              <span>{r.kidsN}</span>
+              <span>{r.total}</span>
+              <span>{r.booked}</span>
+              <span>{r.missing > 0 ? <span className="badge warn">{r.missing}</span> : <span className="badge ok">0</span>}</span>
+            </button>
+          ))}
+          <div className="small muted">Regola: uno slot per bambino. “Mancano” = bambini della maestra meno i suoi slot futuri.</div>
+        </div>
       )}
 
       {me ? (
@@ -92,7 +115,7 @@ export function Colloqui() {
           return (
             <div key={s.id}>
             <div className="table-row" style={{ gridTemplateColumns: cols }}>
-              <span><b>{fmtDate(s.date)}</b> {s.time} · {s.mins}′{!meId && s.teacherName && <div className="small muted">{s.teacherName}</div>}</span>
+              <span><b>{fmtDate(s.date)}</b> {s.time} · {s.mins}′{!meId && s.teacherName && <div className="small"><span className="t-dot" style={{ background: teacherColor(s.teacherId, cls) }} aria-hidden /> {s.teacherName}</div>}</span>
               <span className="small">{audience(s)}</span>
               <span>{kid ? <><b>{kid.name}</b>{b?.note && <div className="small muted">{b.note}</div>}</> : <span className="muted">Libero</span>}</span>
               <span>{b ? <><span className={`badge ${BOOKING_META[b.status].cls}`}>{BOOKING_META[b.status].label}</span>{b.status !== 'rifiutato' && <> <ForcedBadge slot={s} /></>}</> : '—'}</span>

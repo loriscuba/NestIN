@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
-  BOOKING_META, DEMO_TEACHERS, meetingsToday, SECTIONS, SECTION_IDS, groupName, showSections, loadMeTeacher, saveMeTeacher, slotOfTeacher,
-  kidsOfTeacher, slotVisibleTo, useAutoConfirm, useClasses, useCloud, useMeetings,
-  type BookingStatus, type Kid, type MeetingSlot, type SectionId
+  BOOKING_META, DEMO_TEACHERS, meetingsToday, groupName, loadMeTeacher, saveMeTeacher, slotOfTeacher,
+  kidsOfTeacher, slotVisibleTo, teacherColor, useAutoConfirm, useClasses, useCloud, useMeetings,
+  type BookingStatus, type Kid, type MeetingSlot
 } from '@nestin/shared';
 import { useStore } from '../store';
-import { BookedActions, ForceKidPicker, ForceSibling, ForcedBadge, fmtShort } from './MeetingActions';
+import { BookedActions, ForceKidPicker, ForceSibling, ForcedBadge, TeacherChips, fmtShort } from './MeetingActions';
 
 /**
  * Colloqui (prima "Agenda") per le insegnanti: vista settimana o mese delle prenotazioni
@@ -19,9 +19,14 @@ import { BookedActions, ForceKidPicker, ForceSibling, ForcedBadge, fmtShort } fr
  * su uno prenotato "Sposta" (nuovo giorno/orario o un orario libero) e "Cancella". Passa da
  * assign_meeting / reschedule_meeting / release_meeting sul server,
  * che controllano i permessi e avvisano la famiglia se ha NestApp.
+ *
+ * Niente divisione per sezione (richiesta di Loris, dic 2026): l'Amministratore ragiona per maestra.
+ * Ogni maestra ha un suo colore (teacherColor); con più maestre la vista Giorno e la Settimana
+ * mettono le maestre AFFIANCATE, una colonna per maestra e una riga per orario, così gli orari
+ * uguali stanno sulla stessa riga. Sul telefono le colonne scorrono in orizzontale.
  */
 
-type View = 'settimana' | 'mese';
+type View = 'giorno' | 'settimana' | 'mese';
 type Filter = 'prenotati' | 'attesa' | 'liberi' | 'tutti';
 
 const DAY_MS = 86400000;
@@ -61,35 +66,30 @@ export function Agenda() {
   const [pick, setPick] = useState('');
   const meId = admin ? pick : loggedTeacher ?? demoMe;
   const mine = useMemo(() => (meId ? slots.filter((s) => slotOfTeacher(s, meId, cls)) : slots), [slots, meId, cls]);
-  const allowedSecs = SECTION_IDS.filter((id) => mine.some((s) => s.sec === id));
 
   const [view, setView] = useState<View>('settimana');
   const [anchor, setAnchor] = useState(TODAY);
-  const [sec, setSec] = useState<SectionId | 'all'>('all');
   const [filter, setFilter] = useState<Filter>('prenotati');
   const [openId, setOpenId] = useState<number | null>(null);
   /** Amministratore: pannello di prenotazione forzata aperto su questo slot. */
   const [forceOn, setForceOn] = useState<number | null>(null);
 
-  const curSec = sec !== 'all' && allowedSecs.includes(sec) ? sec : 'all';
-  const secs = curSec === 'all' ? allowedSecs : [curSec];
   const visible = useMemo(() => mine.filter((s) => {
-    if (!secs.includes(s.sec)) return false;
     const st = statusOf(s);
     if (filter === 'attesa') return st === 'attesa';
     if (filter === 'liberi') return st === 'libero' || st === 'rifiutato';
     if (filter === 'prenotati') return st === 'attesa' || st === 'confermato';
     return true;
-  }), [mine, secs, filter]);
+  }), [mine, filter]);
 
   // Intervallo mostrato
-  const start = view === 'settimana' ? monday(anchor) : monday(firstOfMonth(anchor));
+  const start = view === 'giorno' ? anchor : view === 'settimana' ? monday(anchor) : monday(firstOfMonth(anchor));
   const monthEnd = addDays(addMonths(anchor, 1), -1);
-  const days = view === 'settimana'
+  const days = view === 'giorno' ? [anchor] : view === 'settimana'
     ? Array.from({ length: 7 }, (_, i) => addDays(start, i))
     : Array.from({ length: Math.ceil((toDate(monthEnd).getTime() - toDate(start).getTime()) / DAY_MS / 7 + 1 / 7) * 7 }, (_, i) => addDays(start, i));
-  const rangeFrom = view === 'settimana' ? start : firstOfMonth(anchor);
-  const rangeTo = view === 'settimana' ? addDays(start, 6) : monthEnd;
+  const rangeFrom = view === 'mese' ? firstOfMonth(anchor) : start;
+  const rangeTo = view === 'giorno' ? anchor : view === 'settimana' ? addDays(start, 6) : monthEnd;
   const byDay = useMemo(() => {
     const m = new Map<string, MeetingSlot[]>();
     for (const s of visible) m.set(s.date, [...(m.get(s.date) ?? []), s]);
@@ -100,15 +100,36 @@ export function Agenda() {
   const shownDays = view === 'settimana' ? days.filter((d, i) => i < 5 || byDay.has(d)) : days;
 
   const inRange = visible.filter((s) => s.date >= rangeFrom && s.date <= rangeTo);
-  const scope = mine.filter((s) => secs.includes(s.sec) && s.date >= rangeFrom && s.date <= rangeTo);
+  const scope = mine.filter((s) => s.date >= rangeFrom && s.date <= rangeTo);
   const count = (st: BookingStatus | 'libero') => scope.filter((s) => statusOf(s) === st).length;
-  const pendingAll = mine.filter((s) => secs.includes(s.sec) && s.booking?.status === 'attesa' && s.date >= TODAY)
+  const pendingAll = mine.filter((s) => s.booking?.status === 'attesa' && s.date >= TODAY)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
-  const label = view === 'settimana'
-    ? `${fmt(rangeFrom, { day: 'numeric', month: 'short' })} – ${fmt(rangeTo, { day: 'numeric', month: 'short', year: 'numeric' })}`
-    : fmt(rangeFrom, { month: 'long', year: 'numeric' });
-  const move = (n: number) => setAnchor(view === 'settimana' ? addDays(anchor, 7 * n) : addMonths(anchor, n));
+  /**
+   * Colonne delle maestre affiancate: con una maestra scelta (o l'Insegnante collegata) una sola colonna;
+   * con "Tutte le maestre" una colonna per ogni maestra che ha slot nel periodo, nell'ordine dell'elenco.
+   */
+  const colKey = (s: MeetingSlot) => (meId ? meId : s.teacherId ?? '');
+  const columns = useMemo(() => {
+    const keys = new Set(inRange.map(colKey));
+    const order = cls.teachers.map((t) => t.id).filter((id) => keys.has(id));
+    const extra = [...keys].filter((k) => !order.includes(k));
+    return [...order, ...extra].map((id) => ({
+      id,
+      name: cls.teachers.find((t) => t.id === id)?.name ?? inRange.find((s) => (s.teacherId ?? '') === id)?.teacherName ?? (id ? 'Maestra' : 'Senza maestra'),
+      color: id ? teacherColor(id, cls) : 'var(--navy)'
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inRange, cls, meId]);
+  const sideBySide = columns.length > 1;
+
+  const label = view === 'giorno'
+    ? fmt(anchor, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    : view === 'settimana'
+      ? `${fmt(rangeFrom, { day: 'numeric', month: 'short' })} – ${fmt(rangeTo, { day: 'numeric', month: 'short', year: 'numeric' })}`
+      : fmt(rangeFrom, { month: 'long', year: 'numeric' });
+  const move = (n: number) => setAnchor(view === 'giorno' ? addDays(anchor, n) : view === 'settimana' ? addDays(anchor, 7 * n) : addMonths(anchor, n));
+  const className = (s: MeetingSlot) => (s.classId != null ? cls.classes.find((c) => c.id === s.classId)?.name : undefined);
   const open = slots.find((s) => s.id === openId);
   const kidName = (s: MeetingSlot) => kids.find((k) => k.id === s.booking?.kidId)?.name ?? 'Bambino';
   /** Bambini a cui si può assegnare un colloquio: Amministratore tutti, Insegnante i suoi. */
@@ -125,31 +146,66 @@ export function Agenda() {
     return admin || !k || slotVisibleTo(s, k, cls);
   };
 
-  const Event = ({ s, compact }: { s: MeetingSlot; compact?: boolean }) => {
+  const Event = ({ s, compact, inColumn }: { s: MeetingSlot; compact?: boolean; inColumn?: boolean }) => {
     const st = statusOf(s);
+    const who = !inColumn && admin && !meId ? s.teacherName : undefined;
+    const sub = [who, className(s), `${s.mins}′`, st === 'attesa' && 'da confermare', s.booking?.forced && st !== 'rifiutato' && 'forzata'].filter(Boolean).join(' · ');
     return (
       <button
         className={`ag-ev ${st}${openId === s.id ? ' sel' : ''}`}
-        style={{ borderLeftColor: `var(--${s.sec})` }}
+        style={{ borderLeftColor: teacherColor(s.teacherId, cls) }}
         onClick={() => setOpenId(openId === s.id ? null : s.id)}
-        title={`${s.time} · ${groupName(cls, s.sec, s.classId)}`}
+        title={[s.time, s.teacherName, className(s)].filter(Boolean).join(' · ')}
       >
-        <b>{s.time}</b>{' '}
+        {!inColumn && <><b>{s.time}</b>{' '}</>}
         {st === 'libero' || st === 'rifiutato' ? <span className="muted">Libero</span> : <span>{kidName(s)}</span>}
-        {!compact && <span className="ag-ev-sub">{admin && !meId && s.teacherName ? `${s.teacherName} · ` : ''}{groupName(cls, s.sec, s.classId)} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}{s.booking?.forced && st !== 'rifiutato' ? ' · forzata' : ''}</span>}
+        {!compact && <span className="ag-ev-sub">{sub}</span>}
       </button>
+    );
+  };
+
+  /** Un giorno con le maestre affiancate: una colonna per maestra, una riga per orario. */
+  const DayGrid = ({ d, list }: { d: string; list: MeetingSlot[] }) => {
+    const times = [...new Set(list.map((s) => s.time))].sort();
+    const tpl = `56px repeat(${columns.length}, minmax(150px, 1fr))`;
+    return (
+      <div className={`card ag-side${d === TODAY ? ' today' : ''}`}>
+        {view !== 'giorno' && (
+          <button className="ag-side-day" onClick={() => { setAnchor(d); setView('giorno'); }} title="Apri il giorno">
+            {fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </button>
+        )}
+        {list.length === 0 ? <div className="small muted">Nessun colloquio.</div> : (
+          <div className="ag-side-scroll">
+            <div className="ag-side-grid" style={{ gridTemplateColumns: tpl }}>
+              <div className="ag-side-h ag-side-time" />
+              {columns.map((c) => (
+                <div key={c.id} className="ag-side-h" style={{ borderTopColor: c.color }}>
+                  <span className="t-dot" style={{ background: c.color }} aria-hidden /> {c.name}
+                  <span className="small muted"> · {list.filter((s) => colKey(s) === c.id && (statusOf(s) === 'confermato' || statusOf(s) === 'attesa')).length}/{list.filter((s) => colKey(s) === c.id).length}</span>
+                </div>
+              ))}
+              {times.map((t) => (
+                <div key={t} className="ag-side-row">
+                  <div className="ag-side-time"><b>{t}</b></div>
+                  {columns.map((c) => (
+                    <div key={c.id} className="ag-side-cell">
+                      {list.filter((s) => s.time === t && colKey(s) === c.id).map((s) => <Event key={s.id} s={s} inColumn />)}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     );
   };
 
   return (
     <section className="stack">
       {admin ? (
-        <div className="row wrap" style={{ gap: 8 }}>
-          <button className={`chip${pick === '' ? ' on' : ''}`} onClick={() => setPick('')}>Tutte le maestre</button>
-          {cls.teachers.map((t) => (
-            <button key={t.id} className={`chip${pick === t.id ? ' on' : ''}`} onClick={() => setPick(t.id)}>{t.name}</button>
-          ))}
-        </div>
+        <TeacherChips teachers={cls.teachers} slots={slots} pick={pick} setPick={setPick} today={TODAY} />
       ) : !loggedTeacher && (
         <label className="row" style={{ gap: 8 }}>
           <span className="label">Demo: stai usando NestIN come</span>
@@ -162,6 +218,7 @@ export function Agenda() {
       <div className="card ag-toolbar">
         <div className="row wrap between" style={{ gap: 12 }}>
           <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="Vista">
+            <button className={`chip${view === 'giorno' ? ' on' : ''}`} onClick={() => setView('giorno')}>Giorno</button>
             <button className={`chip${view === 'settimana' ? ' on' : ''}`} onClick={() => setView('settimana')}>Settimana</button>
             <button className={`chip${view === 'mese' ? ' on' : ''}`} onClick={() => setView('mese')}>Mese</button>
           </div>
@@ -173,12 +230,6 @@ export function Agenda() {
           </div>
         </div>
         <div className="row wrap ag-filters" style={{ gap: 12, alignItems: 'end' }}>
-          {showSections(cls.structure) && <label className="label ag-field">Sezione
-            <select className="input" value={curSec === 'all' && allowedSecs.length === 1 ? allowedSecs[0] : curSec} onChange={(e) => setSec(e.target.value as SectionId | 'all')}>
-              {allowedSecs.length !== 1 && <option value="all">{admin && !meId ? 'Tutte le sezioni' : 'Tutte le mie sezioni'}</option>}
-              {allowedSecs.map((id) => <option key={id} value={id}>{SECTIONS[id].name}</option>)}
-            </select>
-          </label>}
           <label className="label ag-field">Mostra
             <select className="input" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
               <option value="prenotati">Prenotazioni</option>
@@ -195,7 +246,13 @@ export function Agenda() {
         </div>
       </div>
 
-      {view === 'settimana' ? (
+      {view === 'giorno' ? (
+        <DayGrid d={anchor} list={byDay.get(anchor) ?? []} />
+      ) : view === 'settimana' && sideBySide ? (
+        <div className="stack" style={{ gap: 12 }}>
+          {shownDays.filter((d) => byDay.has(d)).map((d) => <DayGrid key={d} d={d} list={byDay.get(d) ?? []} />)}
+        </div>
+      ) : view === 'settimana' ? (
         <div className="ag-week" style={{ gridTemplateColumns: `repeat(${shownDays.length}, minmax(0, 1fr))` }}>
           {shownDays.map((d) => {
             const list = byDay.get(d) ?? [];
@@ -242,8 +299,10 @@ export function Agenda() {
             <button className="btn ghost" onClick={() => setOpenId(null)} aria-label="Chiudi">Chiudi</button>
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
-            <span className={`badge ${open.sec}`}>{groupName(cls, open.sec, open.classId)}</span>
-            {open.teacherName && <span className="badge navy-soft">{open.teacherName}</span>}
+            {open.teacherName && (
+              <span className="badge navy-soft"><span className="t-dot" style={{ background: teacherColor(open.teacherId, cls) }} aria-hidden /> {open.teacherName}</span>
+            )}
+            {className(open) && <span className="badge navy-soft">{className(open)}</span>}
             {open.booking
               ? <span className={`badge ${BOOKING_META[open.booking.status].cls}`}>{BOOKING_META[open.booking.status].label}</span>
               : <span className="badge navy-soft">Libero</span>}
@@ -337,7 +396,7 @@ export function Agenda() {
           <div key={s.id} className="table-row" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) minmax(0,2fr)' }}>
             <span><b>{fmt(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}</b> {s.time}</span>
             <span><b>{kidName(s)}</b>{s.booking?.note && <div className="small muted">{s.booking.note}</div>}</span>
-            <span><span className={`badge ${s.sec}`}>{groupName(cls, s.sec, s.classId)}</span></span>
+            <span className="small"><span className="t-dot" style={{ background: teacherColor(s.teacherId, cls) }} aria-hidden /> {s.teacherName ?? '—'}</span>
             <span className="row wrap" style={{ gap: 6 }}>
               <button className="btn ok" onClick={() => setStatus(s.id, 'confermato')}>Conferma</button>
               <button className="btn warn" onClick={() => setStatus(s.id, 'rifiutato')}>Rifiuta</button>
