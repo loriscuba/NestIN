@@ -171,9 +171,29 @@ export function useCloudCatalog(
         if (error) throw error;
       }
       onError(null);
-    })().catch(() => onError('Non sono riuscito a salvare corsi o iscrizioni su Supabase: riprova.'));
+    })().catch((e: { message?: string }) => onError(`Non sono riuscito a salvare corsi o iscrizioni su Supabase: ${e?.message ?? 'riprova'}.`));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staff, courses, enrollments]);
 
-  return () => reloadRef.current?.() ?? Promise.resolve();
+  /**
+   * Salva subito un corso del listino e aspetta la risposta di Supabase: restituisce il messaggio
+   * d'errore da mostrare, oppure null se è andato tutto bene (o se si lavora senza server).
+   */
+  const writeCourse = async (c: Course): Promise<string | null> => {
+    const s = snap.current;
+    if (!staff || !s) return null;
+    const { data, error } = await supabase!.from('courses').upsert(courseRow(c)).select('id');
+    if (error) {
+      return error.code === '42501'
+        ? 'Il vostro ruolo non ha il permesso di modificare i corsi: chiedete all’Amministratore di abilitare Corsi in Permessi.'
+        : `Non sono riuscito a salvare il corso su Supabase: ${error.message}`;
+    }
+    if (!data?.length) return 'Supabase non ha salvato il corso: il vostro ruolo non ha il permesso di modificarlo.';
+    // Il corso è già sul server: la sincronizzazione automatica non deve rimandarlo.
+    const cur = snap.current ?? s;
+    snap.current = { ...cur, courses: cur.courses.some((x) => x.id === c.id) ? cur.courses.map((x) => (x.id === c.id ? c : x)) : [...cur.courses, c] };
+    return null;
+  };
+
+  return { reload: () => reloadRef.current?.() ?? Promise.resolve(), writeCourse };
 }
