@@ -5,6 +5,9 @@ import {
 } from '@nestin/shared';
 import { useStore } from '../store';
 import { todayWeekday } from '../courseSchedule';
+import { todayRome } from '../opsSync';
+import { lastWeekday, useAttendanceRange } from '../attendance';
+import { ClassPresenze } from './ClassPresenze';
 
 /**
  * Agenda settimanale delle classi: tutte le classi con giorno e orario fissi, dal lunedì
@@ -14,6 +17,8 @@ import { todayWeekday } from '../courseSchedule';
  * Giorno e orario: campi classes.day/start_time/end_time (ricavati dal nome, es.
  * "Green · Kid's Box 1 · Mar 16:20-17:40"), vedi classSchedule().
  * Su telefono si guarda un giorno alla volta (linguette dei giorni).
+ * Con il permesso Presenze, un clic sulla classe apre l'appello (bambini con Presente/Assente)
+ * dell'ultima lezione: oggi se la classe è di oggi, altrimenti l'ultimo giorno passato.
  */
 
 type Item = { c: SchoolClass; day: number; start: string; end: string; teacherIds: string[] };
@@ -29,7 +34,7 @@ export function teachersOfClass(s: Pick<ClassesState, 'links'>, c: SchoolClass):
 }
 
 export function AgendaSettimanale() {
-  const { role } = useStore();
+  const { role, can } = useStore();
   const cloud = useCloud();
   const cls = useClasses();
   const admin = role === 'segreteria';
@@ -63,6 +68,14 @@ export function AgendaSettimanale() {
     .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.c.name.localeCompare(b.c.name));
   const kidsCount = shown.reduce((a, i) => a + i.c.kidIds.length, 0);
 
+  /** Appello: classe aperta e giorno. Amministratore tutte, Insegnante le sue classi. */
+  const canAtt = can('presenze');
+  const [open, setOpen] = useState<{ id: number; day: string } | null>(null);
+  const openClass = open ? cls.classes.find((c) => c.id === open.id) ?? null : null;
+  const todayIso = todayRome();
+  const { rows: todayRows } = useAttendanceRange(todayIso, todayIso, canAtt);
+  const presentToday = useMemo(() => new Set(todayRows.filter((r) => r.present).map((r) => r.kidId)), [todayRows]);
+
   const teacherName = (id: string) => cls.teachers.find((t) => t.id === id)?.name ?? (id === meId ? 'Tu' : '');
 
   const Card = ({ i }: { i: Item }) => {
@@ -70,9 +83,14 @@ export function AgendaSettimanale() {
     const secName = i.c.sec ? SECTIONS[i.c.sec]?.name : undefined;
     const names = i.teacherIds.map(teacherName).filter(Boolean);
     const mine = !!meId && i.teacherIds.includes(meId);
+    const click = canAtt && (admin || mine);
+    const isToday = i.day === today;
+    const nPresent = isToday ? i.c.kidIds.filter((k) => presentToday.has(k)).length : 0;
+    const Tag = click ? 'button' : 'div';
     return (
-      <div className={`ws-class${mine && !admin ? ' mine' : ''}`} style={color ? { borderLeftColor: color } : undefined}
-        title={i.c.name}>
+      <Tag className={`ws-class${mine && !admin ? ' mine' : ''}${click ? ' click' : ''}`} style={color ? { borderLeftColor: color } : undefined}
+        title={click ? `${i.c.name} · apri l'appello` : i.c.name}
+        {...(click ? { type: 'button' as const, onClick: () => setOpen({ id: i.c.id, day: lastWeekday(i.day, todayIso) }) } : {})}>
         <div className="ws-time">{i.start}–{i.end}</div>
         <div className="ws-name">{classShortName(i.c, secName)}</div>
         <div className="ws-meta">
@@ -81,7 +99,8 @@ export function AgendaSettimanale() {
             {[names.join(', '), `${i.c.kidIds.length} ${i.c.kidIds.length === 1 ? 'bambino' : 'bambini'}`].filter(Boolean).join(' · ')}
           </span>
         </div>
-      </div>
+        {click && isToday && nPresent > 0 && <span className="ws-att">✓ {nPresent} presenti su {i.c.kidIds.length}</span>}
+      </Tag>
     );
   };
 
@@ -129,7 +148,7 @@ export function AgendaSettimanale() {
           )}
         </div>
         <div className="muted small">
-          {shown.length} {shown.length === 1 ? 'classe' : 'classi'} · {kidsCount} {kidsCount === 1 ? 'bambino' : 'bambini'} · solo visualizzazione: le classi si modificano in Classi
+          {shown.length} {shown.length === 1 ? 'classe' : 'classi'} · {kidsCount} {kidsCount === 1 ? 'bambino' : 'bambini'} · {canAtt ? 'tocca una classe per segnare le presenze' : 'solo visualizzazione'}: le classi si modificano in Classi
         </div>
       </div>
 
@@ -159,6 +178,8 @@ export function AgendaSettimanale() {
           );
         })}
       </div>
+
+      <ClassPresenze c={openClass} day={open?.day ?? todayIso} canEdit={canAtt} onClose={() => setOpen(null)} />
 
       {admin && noSchedule.length > 0 && (
         <div className="card">
