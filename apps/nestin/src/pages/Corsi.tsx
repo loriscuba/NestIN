@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { SECTIONS, SECTION_IDS, eur, eur2, num, showClasses, showSections, useClasses, type Course } from '@nestin/shared';
+import { forwardRef, useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { SECTIONS, SECTION_IDS, classOfKid, eur, eur2, groupWord, num, showClasses, showSections, useClasses, visibleClasses, type Course } from '@nestin/shared';
 import { WEEKDAYS, courseWhen, courseFor } from '../courseSchedule';
 import { useStore } from '../store';
 import { AssegnaCorsi } from './AssegnaCorsi';
@@ -12,7 +12,8 @@ const WEEKS_PER_MONTH = 4.33;
 const hoursLabel = (h: number): string => String(h).replace('.', ',') + (h === 1 ? ' ora' : ' ore');
 
 export function Corsi() {
-  const { courses, saveCourse, removeCourse, kids, enrollments, toggleEnroll } = useStore();
+  const { courses, saveCourse, removeCourse, kids, enrollments, toggleEnroll, courseLink } = useStore();
+  const byClass = courseLink === 'class';
   const cls = useClasses();
   const [form, setForm] = useState(EMPTY);
   const [editId, setEditId] = useState<number | null>(null);
@@ -21,14 +22,17 @@ export function Corsi() {
   const [filter, setFilter] = useState<number | 'tutti'>('tutti');
   const [assignIds, setAssignIds] = useState<number[]>([]);
   const assignRef = useRef<HTMLDivElement>(null);
-  const { state } = useLocation() as { state: { assign?: number[] } | null };
-  /** Arrivando dalla scheda di un bambino si apre subito l'assegnazione rapida */
+  const classRef = useRef<HTMLDivElement>(null);
+  const { state } = useLocation() as { state: { assign?: number[]; classes?: boolean } | null };
+  /** Arrivando dalla scheda di un bambino si apre subito l'assegnazione rapida (o i corsi delle classi) */
   useEffect(() => {
+    if (state?.classes) { classRef.current?.scrollIntoView({ block: 'start' }); return; }
     if (!state?.assign) return;
     setAssignIds(state.assign);
     assignRef.current?.scrollIntoView({ block: 'start' });
   }, [state]);
   const quickAssign = (id: number) => {
+    if (byClass) { classRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     setAssignIds([id]);
     assignRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -133,7 +137,7 @@ export function Corsi() {
             <span>{enrolled(c.id).length}</span>
             <span>{eur(enrolled(c.id).length * c.price)}</span>
             <span className="row" style={{ justifySelf: 'end', gap: 6 }}>
-              <button className="btn" style={{ padding: '0 14px', fontSize: 14 }} onClick={() => quickAssign(c.id)} aria-label={`Assegna ${c.name} ai bambini`}>Assegna</button>
+              <button className="btn" style={{ padding: '0 14px', fontSize: 14 }} onClick={() => quickAssign(c.id)} aria-label={`Assegna ${c.name} ${byClass ? 'alle classi' : 'ai bambini'}`}>Assegna</button>
               <button className="btn outline" style={{ padding: '0 14px', fontSize: 14 }} onClick={() => startEdit(c)}>Modifica</button>
               <button className="btn ghost" style={{ fontSize: 14, color: 'var(--bad-fg)' }} onClick={() => { removeCourse(c.id); setAssignIds((ids) => ids.filter((x) => x !== c.id)); if (editId === c.id) reset(); }} aria-label={`Elimina ${c.name}`}>Elimina</button>
             </span>
@@ -155,9 +159,11 @@ export function Corsi() {
         </div>
       </Modal>
 
-      <AssegnaCorsi ref={assignRef} courseIds={assignIds} setCourseIds={setAssignIds} />
+      {byClass && <CorsiClassi ref={classRef} />}
 
-      <div className="card">
+      {!byClass && <AssegnaCorsi ref={assignRef} courseIds={assignIds} setCourseIds={setAssignIds} />}
+
+      {!byClass && <div className="card">
         <div className="row between wrap">
           <div>
             <h2>Corsi dei bambini</h2>
@@ -208,7 +214,76 @@ export function Corsi() {
             </tbody>
           </table>
         </div>
-      </div>
+      </div>}
     </section>
   );
 }
+
+/**
+ * Corsi per classe (Impostazioni → Come si collegano i corsi): si spunta il corso sulla classe
+ * e vale per tutti i suoi bambini, anche quelli che entrano dopo.
+ */
+const CorsiClassi = forwardRef<HTMLDivElement>(function CorsiClassi(_props, ref) {
+  const { courses, kids, kidEnrollments } = useStore();
+  const cls = useClasses();
+  const word = groupWord(cls.structure);
+  const Word = word === 'sezione' ? 'Sezione' : 'Classe';
+  const list = visibleClasses(cls);
+  const kidIds = new Set(kids.map((k) => k.id));
+  /** Bambini in nessuna classe: tengono i propri corsi personali */
+  const loose = kids.filter((k) => !classOfKid(cls, k.id));
+  const looseWithCourses = loose.filter((k) => (kidEnrollments[k.id] ?? []).length > 0);
+  return (
+    <div className="card" ref={ref} id="corsi-classi">
+      <div>
+        <h2>Corsi delle {word === 'sezione' ? 'sezioni' : 'classi'}</h2>
+        <div className="muted small">
+          Spunta i corsi di ogni {word}: valgono per tutti i suoi bambini e il costo si aggiunge alla loro retta nella fattura del mese.
+          Per tornare ai corsi bambino per bambino vai in <Link to="/impostazioni">Impostazioni</Link>.
+        </div>
+      </div>
+      <div className="matrix-wrap">
+        <table className="matrix">
+          <thead>
+            <tr>
+              <th>{Word}</th>
+              {courses.map((c) => <th key={c.id}>{c.name}<div className="muted small">{eur2(c.price)} · {hoursLabel(c.hours)}</div></th>)}
+              <th style={{ textAlign: 'right' }}>A bambino al mese</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((cl) => {
+              const mine = cls.classCourses[cl.id] ?? [];
+              const n = cl.kidIds.filter((k) => kidIds.has(k)).length;
+              const tot = courses.filter((c) => mine.includes(c.id)).reduce((a, c) => a + c.price, 0);
+              return (
+                <tr key={cl.id}>
+                  <td>
+                    <b>{cl.name}</b>
+                    <div className="muted small">{cl.sec && showSections(cls.structure) && word !== 'sezione' && SECTIONS[cl.sec] && SECTIONS[cl.sec].name !== cl.name ? `${SECTIONS[cl.sec].name} · ` : ''}{n === 1 ? '1 bambino' : `${n} bambini`}</div>
+                  </td>
+                  {courses.map((c) => (
+                    <td key={c.id}>
+                      <label className="cell-chk">
+                        <input type="checkbox" checked={mine.includes(c.id)} onChange={(e) => cls.setClassCourses([cl.id], [c.id], e.target.checked)} aria-label={`${c.name} per ${word} ${cl.name}`} />
+                      </label>
+                    </td>
+                  ))}
+                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{tot ? eur2(tot) : '—'}</td>
+                </tr>
+              );
+            })}
+            {list.length === 0 && <tr><td colSpan={courses.length + 2} className="muted">Nessuna {word} ancora: creale in Classi.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {loose.length > 0 && (
+        <div className="small muted">
+          {loose.length === 1 ? '1 bambino non è' : `${loose.length} bambini non sono`} in nessuna {word}
+          {looseWithCourses.length > 0 ? ` (${looseWithCourses.length} con corsi propri, es. famiglie «solo corsi»)` : ''}: tengono i corsi scelti nella loro scheda.
+        </div>
+      )}
+      {cls.cloudError && <div className="small" style={{ color: 'var(--bad-fg)' }}>{cls.cloudError}</div>}
+    </div>
+  );
+});

@@ -33,6 +33,16 @@ export const showClasses = (s: Structure) => s !== 'solo_sezioni';
 /** Come si chiama il gruppo di bambini nei testi: "classe" o "sezione". */
 export const groupWord = (s: Structure) => (s === 'solo_sezioni' ? 'sezione' : 'classe');
 
+/**
+ * Come si collegano i corsi (Impostazioni): al singolo bambino (predefinito, spunte bambino per bambino)
+ * oppure alla classe (il corso vale per tutti i bambini della classe: scheda, Panoramica, fatture).
+ */
+export type CourseLink = 'kid' | 'class';
+export const COURSE_LINKS: { id: CourseLink; label: string; desc: string }[] = [
+  { id: 'kid', label: 'Al singolo bambino', desc: 'Spunti i corsi bambino per bambino (pagina Corsi o scheda del bambino). Va bene quando ogni famiglia sceglie i propri corsi.' },
+  { id: 'class', label: 'Alla classe', desc: 'Assegni il corso a una classe: vale per tutti i bambini che ne fanno parte, anche quelli aggiunti dopo, e entra nelle loro fatture.' }
+];
+
 export interface SchoolClass {
   id: number; name: string; sec?: SectionId; kidIds: number[];
   /** Giorno della settimana (1 = lunedì … 7 = domenica) e orario "HH:MM", se la classe ha un orario fisso. */
@@ -70,7 +80,13 @@ export function classShortName(c: SchoolClass, sectionName?: string): string {
 export interface Teacher { id: string; name: string }
 /** Collegamento maestra → classe oppure maestra → bambino. */
 export interface TeacherLink { teacherId: string; classId?: number; kidId?: number }
-export interface ClassesState { mode: AssignMode; structure: Structure; classes: SchoolClass[]; links: TeacherLink[] }
+export interface ClassesState {
+  mode: AssignMode; structure: Structure; classes: SchoolClass[]; links: TeacherLink[];
+  /** Corsi per bambino (predefinito) o per classe */
+  courseLink: CourseLink;
+  /** Corsi assegnati a ogni classe (id classe → id corsi), usati quando courseLink = 'class' */
+  classCourses: Record<number, number[]>;
+}
 
 /** Maestre di esempio per la demo senza accesso (nomi inventati). */
 export const DEMO_TEACHERS: Teacher[] = [
@@ -82,6 +98,9 @@ export const DEMO_TEACHERS: Teacher[] = [
 
 const INITIAL: ClassesState = {
   mode: 'class',
+  courseLink: 'kid',
+  // Demo: inglese alla prima classe, così passando a "Alla classe" si vede subito l'effetto.
+  classCourses: { 1: [1] },
   structure: 'sezioni_classi',
   classes: SECTION_IDS.map((sec, i) => ({
     id: i + 1, name: SECTIONS[sec].name, sec, kidIds: INITIAL_KIDS.filter((k) => k.sec === sec).map((k) => k.id),
@@ -124,6 +143,12 @@ async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, 
   // Letto a parte: se la colonna non c'è ancora si resta su "sezioni con classi".
   const st = role === 'family' ? null : await sb.from('school_prefs').select('structure').eq('id', 1).maybeSingle();
   const structure = ((st && !st.error && (st.data as { structure?: string } | null)?.structure) || 'sezioni_classi') as Structure;
+  // Collegamento dei corsi (migrazione 20261209000001): se colonna o tabella mancano si resta "per bambino".
+  const cl = role === 'family' ? null : await sb.from('school_prefs').select('course_link').eq('id', 1).maybeSingle();
+  const courseLink: CourseLink = (cl && !cl.error && (cl.data as { course_link?: string } | null)?.course_link) === 'class' ? 'class' : 'kid';
+  const cc = role === 'family' ? null : await sb.from('class_courses').select('class_id, course_id');
+  const classCourses: Record<number, number[]> = {};
+  if (cc && !cc.error) for (const r of cc.data as { class_id: number; course_id: number }[]) (classCourses[r.class_id] ??= []).push(r.course_id);
   const classes: SchoolClass[] = c.data!.map((r) => ({
     id: r.id, name: r.name, sec: (r.sec ?? undefined) as SectionId | undefined,
     ...('day' in r && r.day ? { day: r.day as number, start: (r as { start_time?: string }).start_time ?? undefined, end: (r as { end_time?: string }).end_time ?? undefined } : {}),
@@ -136,7 +161,7 @@ async function fetchCloud(role: 'admin' | 'teacher' | 'family', userId: string, 
     if (s.error) throw s.error;
     list = s.data.filter((x) => x.active && x.role === 'teacher').map((x) => ({ id: x.user_id, name: x.name || x.email || 'Insegnante' }));
   }
-  return { state: { mode: (p.data?.teacher_assign ?? 'class') as AssignMode, structure, classes, links }, teachers: list };
+  return { state: { mode: (p.data?.teacher_assign ?? 'class') as AssignMode, structure, classes, links, courseLink, classCourses }, teachers: list };
 }
 
 /**
@@ -159,7 +184,7 @@ export function useClassesCloud() {
       source = role; teachers = r.teachers; state = r.state; cloudError = null; emit();
     }, () => { if (alive) { cloudError = 'Supabase non risponde: non riesco a leggere classi e maestre. Riprova tra poco.'; emit(); } });
     void load();
-    const off = subscribeTables('classes', ['classes', 'class_kids', 'teacher_links', 'school_prefs'], () => void load());
+    const off = subscribeTables('classes', ['classes', 'class_kids', 'teacher_links', 'school_prefs', 'class_courses'], () => void load());
     return () => { alive = false; off(); };
   }, [role, cloud.userId, cloud.name]);
 }
@@ -169,6 +194,15 @@ const remote = (fn: (sb: NonNullable<typeof supabase>) => PromiseLike<{ error: u
   if (source !== 'admin' || !supabase) return;
   Promise.resolve(fn(supabase)).then((r) => {
     if (r.error) { cloudError = 'Non sono riuscito a salvare classi o maestre su Supabase: riprova.'; emit(); }
+    else if (cloudError) { cloudError = null; emit(); }
+  }, () => { cloudError = 'Supabase non risponde: riprova.'; emit(); });
+};
+
+/** Come `remote`, ma scrive anche per un'Insegnante con la sezione Corsi: decidono le regole RLS. */
+const remoteStaff = (fn: (sb: NonNullable<typeof supabase>) => PromiseLike<{ error: unknown }>) => {
+  if ((source !== 'admin' && source !== 'teacher') || !supabase) return;
+  Promise.resolve(fn(supabase)).then((r) => {
+    if (r.error) { cloudError = 'Non sono riuscito a salvare i corsi della classe su Supabase: riprova.'; emit(); }
     else if (cloudError) { cloudError = null; emit(); }
   }, () => { cloudError = 'Supabase non risponde: riprova.'; emit(); });
 };
@@ -183,6 +217,26 @@ export const classActions = {
   setStructure(structure: Structure) {
     setState({ ...state, structure });
     remote((sb) => sb.from('school_prefs').upsert({ id: 1, structure, updated_at: new Date().toISOString() }));
+  },
+  setCourseLink(courseLink: CourseLink) {
+    setState({ ...state, courseLink });
+    remote((sb) => sb.from('school_prefs').upsert({ id: 1, course_link: courseLink, updated_at: new Date().toISOString() }));
+  },
+  /** Assegna (on) o toglie (off) dei corsi a delle classi. */
+  setClassCourses(classIds: number[], courseIds: number[], on: boolean) {
+    const next = { ...state.classCourses };
+    for (const id of classIds) {
+      const cur = next[id] ?? [];
+      next[id] = on ? [...cur, ...courseIds.filter((c) => !cur.includes(c))] : cur.filter((c) => !courseIds.includes(c));
+    }
+    setState({ ...state, classCourses: next });
+    remoteStaff((sb) => on
+      ? sb.from('class_courses').upsert(classIds.flatMap((cl) => courseIds.map((co) => ({ class_id: cl, course_id: co }))), { ignoreDuplicates: true })
+      : sb.from('class_courses').delete().in('class_id', classIds).in('course_id', courseIds));
+  },
+  /** Corso eliminato dal listino: sparisce anche dalle classi (sul server ci pensa la cascata). */
+  forgetCourse(courseId: number) {
+    setState({ ...state, classCourses: Object.fromEntries(Object.entries(state.classCourses).map(([k, v]) => [k, v.filter((c) => c !== courseId)])) });
   },
   /** Cambia la sezione a cui appartiene una classe. */
   setClassSec(id: number, sec: SectionId | undefined) {
@@ -222,7 +276,8 @@ export const classActions = {
     remote((sb) => sb.from('classes').update({ name: name.trim() }).eq('id', id));
   },
   removeClass(id: number) {
-    setState({ ...state, classes: state.classes.filter((c) => c.id !== id), links: state.links.filter((l) => l.classId !== id) });
+    const classCourses = { ...state.classCourses }; delete classCourses[id];
+    setState({ ...state, classes: state.classes.filter((c) => c.id !== id), links: state.links.filter((l) => l.classId !== id), classCourses });
     remote((sb) => sb.from('classes').delete().eq('id', id));
   },
   /** Mette (on) o toglie (off) dei bambini da una classe; un bambino sta in una sola classe, quindi viene spostato. */
@@ -271,6 +326,22 @@ export function groupName(s: ClassesState, sec: SectionId, classId?: number, kid
     return c?.name ?? '—';
   }
   return SECTIONS[sec]?.name ?? sec;
+}
+
+/**
+ * Corsi di ogni bambino da usare ovunque (scheda, Panoramica, fatture):
+ * per bambino = le sue iscrizioni; per classe = i corsi della classe in cui si trova.
+ * Un bambino senza classe (es. famiglia importata "solo corsi") tiene le sue iscrizioni personali.
+ */
+export function effectiveEnrollments(s: Pick<ClassesState, 'courseLink' | 'classCourses' | 'classes'>, kidIds: number[], perKid: Record<number, number[]>): Record<number, number[]> {
+  if (s.courseLink !== 'class') return perKid;
+  const out: Record<number, number[]> = {};
+  for (const id of kidIds) {
+    const c = s.classes.find((x) => x.kidIds.includes(id));
+    const list = c ? s.classCourses[c.id] ?? [] : perKid[id] ?? [];
+    if (list.length) out[id] = [...list];
+  }
+  return out;
 }
 
 /** Classe di un bambino (se c'è). */
