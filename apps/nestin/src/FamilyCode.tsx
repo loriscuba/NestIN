@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SCHOOL, familyCodes, firstName, isAdmin, teachersOfKid, useClasses, useCloud, type FamilyCodeStatus } from '@nestin/shared';
+import { SCHOOL, familyCodeEmail, familyCodes, firstName, isAdmin, teachersOfKid, useClasses, useCloud, type FamilyCodeEmailResult, type FamilyCodeStatus } from '@nestin/shared';
 
 const NESTAPP_URL = 'https://loriscuba.github.io/NestIN/nestapp/';
 const GUIDE_URL = `${NESTAPP_URL}#/guida`;
@@ -32,27 +32,64 @@ export function teacherPhrase(names: string[]): string {
   return `le maestre ${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}`;
 }
 
+/** "Anna Rossi", "Marco Rossi" → "Anna e Marco" (fratelli nello stesso messaggio). */
+export function kidsFirstNames(names: string[]): string {
+  const n = [...new Set(names.map((x) => firstName(x)).filter(Boolean))];
+  return n.length <= 1 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}`;
+}
+
+/** Segnaposto che la funzione "family-code-email" sostituisce con il codice generato sul server. */
+export const CODE_TOKEN = '{{CODICE}}';
+export const CODE_SHOWN_TOKEN = '{{CODICE_VISIBILE}}';
+
 /**
  * Messaggio pronto per i genitori: link che entra da solo, codice da salvare, guida all'installazione.
- * Solo emoji di un carattere (niente 1️⃣ con selettori): arrivano intere su ogni WhatsApp.
+ * Solo emoji di un carattere (niente 1️⃣ con selettori): arrivano intere su ogni WhatsApp e nelle email.
+ * kidName può essere il nome completo o i nomi dei fratelli già pronti ("Anna e Marco").
+ * Per l'email: via 'email' e il codice può essere il segnaposto (CODE_TOKEN / CODE_SHOWN_TOKEN).
  */
-export function familyMessage(kidName: string, code: string, teachers: string[] = []): string {
-  const c = fmt(code);
+export function familyMessage(
+  kidName: string, code: string, teachers: string[] = [],
+  opts: { via?: 'whatsapp' | 'email'; shown?: string; names?: string } = {}
+): string {
+  const c = opts.shown ?? fmt(code);
+  const who = opts.names ?? firstName(kidName);
+  const email = opts.via === 'email';
   return [
     `Ciao! Siamo ${SCHOOL.short} 👋`,
-    `Ecco l’accesso a *NestApp*, l’app della scuola per prenotare il colloquio di ${firstName(kidName)} con ${teacherPhrase(teachers)}.`,
+    `Ecco l’accesso a *NestApp*, l’app della scuola per prenotare il colloquio di ${who} con ${teacherPhrase(teachers)}.`,
     '',
-    `🔗 Aprite questo link, l’app entra da sola:`,
+    `🔗 Aprite questo link${email ? ' dal telefono' : ''}, l’app entra da sola:`,
     `${NESTAPP_URL}#/?codice=${code}`,
     '',
     `🔑 Il vostro codice famiglia è: *${c}*`,
-    `Salvatelo sul telefono (fissate questo messaggio o copiatelo nelle Note): serve per entrare dopo aver installato l’app o da un altro telefono.`,
+    email
+      ? `Conservate questa email (o copiate il codice nelle Note del telefono): serve per entrare dopo aver installato l’app o da un altro telefono.`
+      : `Salvatelo sul telefono (fissate questo messaggio o copiatelo nelle Note): serve per entrare dopo aver installato l’app o da un altro telefono.`,
     '',
     `📲 Come installare l’app e prenotare il colloquio:`,
     GUIDE_URL,
     '',
     `Il codice vale per tutta la famiglia, anche sul telefono dell’altro genitore. Per favore non giratelo ad altri.`
   ].join('\n');
+}
+
+/** Oggetto dell'email con il codice. */
+export const familyEmailSubject = (names: string) => `NestApp: l’accesso per il colloquio di ${names}`;
+
+/** Email valide del bambino (contatto principale e secondo contatto). */
+export const kidEmails = (k: { email?: string; email2?: string }): string[] =>
+  [...new Set([k.email, k.email2].map((e) => (e ?? '').trim().toLowerCase()).filter((e) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e)))];
+
+/** Esito di un invio per email in parole semplici (null = inviata). */
+export function emailOutcome(r: FamilyCodeEmailResult): string | null {
+  if (r.sent) return null;
+  if (r.error) return r.error;
+  if (r.skipped === 'no_email') return 'Nessuna email dei genitori nella scheda.';
+  if (r.skipped === 'config') return 'L’invio email non è ancora configurato sul server (Brevo).';
+  if (r.skipped === 'has_code') return 'Ha già un codice: saltata.';
+  if (r.failed) return `Email non partita: ${r.failed}`;
+  return 'Email non inviata.';
 }
 
 /**
@@ -91,7 +128,7 @@ export function openWhatsApp(phone: string | null, text: string, target: WaTarge
   if (w) w.focus(); else window.location.href = waWebLink(phone, text);
 }
 
-export function FamilyCode({ kidId, kidName, contatto }: { kidId: number; kidName: string; contatto?: string }) {
+export function FamilyCode({ kidId, kidName, contatto, emails = [] }: { kidId: number; kidName: string; contatto?: string; emails?: string[] }) {
   const cloud = useCloud();
   const cls = useClasses();
   const [st, setSt] = useState<FamilyCodeStatus | null>(null);
@@ -99,11 +136,13 @@ export function FamilyCode({ kidId, kidName, contatto }: { kidId: number; kidNam
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  /** Invio per email del codice appena generato: null = non ancora, '' = inviata, altrimenti l'errore */
+  const [mail, setMail] = useState<{ busy: boolean; msg: string | null; to?: string[] }>({ busy: false, msg: null });
   const [waTarget, setWaTarget] = useState<WaTarget>(loadWaTarget);
   const admin = isAdmin(cloud);
 
   useEffect(() => {
-    setCode(null); setErr(null); setSt(null); setCopied(false);
+    setCode(null); setErr(null); setSt(null); setCopied(false); setMail({ busy: false, msg: null });
     if (!admin) return;
     let alive = true;
     void familyCodes({ action: 'status', kidIds: [kidId] }).then((r) => {
@@ -123,11 +162,21 @@ export function FamilyCode({ kidId, kidName, contatto }: { kidId: number; kidNam
     setBusy(false);
     if (r.error || !r.code) { setErr(r.error ?? 'Non riesco a generare il codice.'); return; }
     setCode(r.code);
+    setMail({ busy: false, msg: null });
     setSt((s) => ({ kidId, familyId: s?.familyId ?? null, createdAt: new Date().toISOString(), lastUsedAt: null }));
   };
   const teacherNames = teachersOfKid(cls, kidId).map((id) => cls.teachers.find((t) => t.id === id)?.name ?? '').filter(Boolean);
   const message = code ? familyMessage(kidName, code, teacherNames) : '';
   const phone = waPhone(contatto);
+  const sendMail = async () => {
+    if (!code) return;
+    setMail({ busy: true, msg: null });
+    const r = await familyCodeEmail({
+      kidIds: [kidId], code, subject: familyEmailSubject(firstName(kidName)),
+      text: familyMessage(kidName, CODE_TOKEN, teacherNames, { via: 'email', shown: CODE_SHOWN_TOKEN })
+    });
+    setMail({ busy: false, msg: emailOutcome(r) ?? '', to: r.to });
+  };
   const chooseWaTarget = (t: WaTarget) => {
     setWaTarget(t);
     try { localStorage.setItem(WA_PREF, t); } catch { /* ignore */ }
@@ -154,8 +203,16 @@ export function FamilyCode({ kidId, kidName, contatto }: { kidId: number; kidNam
             <button className="btn small" onClick={() => openWhatsApp(phone, message, waTarget)} style={{ background: '#1f8f4e', borderColor: '#1f8f4e', color: '#fff' }}>
               Invia su WhatsApp
             </button>
+            {emails.length > 0 && (
+              <button className="btn outline small" disabled={mail.busy || mail.msg === ''} onClick={sendMail}>
+                {mail.busy ? 'Invio…' : mail.msg === '' ? '✓ Email inviata' : 'Invia per email'}
+              </button>
+            )}
             <button className="btn outline small" onClick={copy}>{copied ? '✓ Copiato' : 'Copia messaggio'}</button>
           </div>
+          {mail.msg === '' && <div className="small">Email inviata a {mail.to?.join(', ')}.</div>}
+          {mail.msg && <div className="badge bad" style={{ whiteSpace: 'normal' }}>{mail.msg}</div>}
+          {emails.length === 0 && <div className="small muted">Per mandarlo anche per email aggiungete l’email dei genitori con “Modifica dati”.</div>}
           <div className="small muted">
             {phone
               ? <>WhatsApp si apre sulla chat del contatto principale ({contatto}): controllate il messaggio e premete Invia.</>

@@ -393,6 +393,27 @@ export async function familyCodes(
   return invokeAuthed('family-code', req);
 }
 
+export interface FamilyCodeEmailResult {
+  sent?: boolean;
+  /** no_email: nessuna email dei genitori; has_code: la famiglia ha già un codice; config: Brevo non configurato */
+  skipped?: 'no_email' | 'has_code' | 'config';
+  /** Errore di Brevo (codice vecchio intatto) */
+  failed?: string;
+  to?: string[];
+  error?: string;
+}
+
+/**
+ * Amministratore: manda il codice famiglia per email (funzione "family-code-email", Brevo).
+ * kidIds = una famiglia (fratelli) o un bambino; text con i segnaposto {{CODICE}} e {{CODICE_VISIBILE}}.
+ * Con code manda quel codice (appena generato); senza, ne genera uno nuovo e lo salva solo se l'email parte.
+ */
+export async function familyCodeEmail(
+  req: { kidIds: number[]; subject: string; text: string; code?: string; onlyIfNoCode?: boolean }
+): Promise<FamilyCodeEmailResult> {
+  return invokeAuthed('family-code-email', req);
+}
+
 /** true se il server Supabase risponde (una lettura senza login: torna vuota, ma senza errori). */
 export async function pingCloud(): Promise<boolean> {
   if (!supabase) return false;
