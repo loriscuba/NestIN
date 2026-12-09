@@ -5,7 +5,7 @@ import {
   type BookingStatus, type Kid, type MeetingSlot, type SectionId
 } from '@nestin/shared';
 import { useStore } from '../store';
-import { BookedActions, fmtShort } from './MeetingActions';
+import { BookedActions, ForceKidPicker, ForceSibling, ForcedBadge, fmtShort } from './MeetingActions';
 
 /**
  * Colloqui (prima "Agenda") per le insegnanti: vista settimana o mese delle prenotazioni
@@ -50,7 +50,7 @@ export function Agenda() {
   /** Con i dati su Supabase la data vera, nella demo la data di esempio. */
   const TODAY = meetingsToday();
   const { kids, role } = useStore();
-  const { slots, setStatus, assign, release, reschedule, error } = useMeetings();
+  const { slots, setStatus, assign, release, reschedule, forceBook, error } = useMeetings();
   const [autoConfirm] = useAutoConfirm();
   const cloud = useCloud();
   const cls = useClasses();
@@ -68,6 +68,8 @@ export function Agenda() {
   const [sec, setSec] = useState<SectionId | 'all'>('all');
   const [filter, setFilter] = useState<Filter>('prenotati');
   const [openId, setOpenId] = useState<number | null>(null);
+  /** Amministratore: pannello di prenotazione forzata aperto su questo slot. */
+  const [forceOn, setForceOn] = useState<number | null>(null);
 
   const curSec = sec !== 'all' && allowedSecs.includes(sec) ? sec : 'all';
   const secs = curSec === 'all' ? allowedSecs : [curSec];
@@ -134,7 +136,7 @@ export function Agenda() {
       >
         <b>{s.time}</b>{' '}
         {st === 'libero' || st === 'rifiutato' ? <span className="muted">Libero</span> : <span>{kidName(s)}</span>}
-        {!compact && <span className="ag-ev-sub">{admin && !meId && s.teacherName ? `${s.teacherName} · ` : ''}{groupName(cls, s.sec, s.classId)} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}</span>}
+        {!compact && <span className="ag-ev-sub">{admin && !meId && s.teacherName ? `${s.teacherName} · ` : ''}{groupName(cls, s.sec, s.classId)} · {s.mins}′{st === 'attesa' ? ' · da confermare' : ''}{s.booking?.forced && st !== 'rifiutato' ? ' · forzata' : ''}</span>}
       </button>
     );
   };
@@ -245,6 +247,7 @@ export function Agenda() {
             {open.booking
               ? <span className={`badge ${BOOKING_META[open.booking.status].cls}`}>{BOOKING_META[open.booking.status].label}</span>
               : <span className="badge navy-soft">Libero</span>}
+            {open.booking && open.booking.status !== 'rifiutato' && <ForcedBadge slot={open} long />}
           </div>
           {open.booking && open.booking.status !== 'rifiutato' ? (
             <>
@@ -272,6 +275,22 @@ export function Agenda() {
                   onRelease={(del) => { release(open.id, del); if (del) setOpenId(null); }}
                 />
               )}
+              {admin && open.date >= TODAY && (forceOn === open.id ? (
+                <ForceSibling
+                  key={`f${open.id}`}
+                  slot={open}
+                  kid={kids.find((k) => k.id === open.booking!.kidId)}
+                  kids={kids}
+                  slots={slots}
+                  today={TODAY}
+                  onForce={(id, kidId, note) => forceBook(id, kidId, note)}
+                  onClose={() => setForceOn(null)}
+                />
+              ) : (
+                <button className="btn ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setForceOn(open.id)}>
+                  Prenota anche un fratello o una sorella…
+                </button>
+              ))}
             </>
           ) : open.date < TODAY ? (
             <div className="muted">Orario passato, nessuna prenotazione.</div>
@@ -288,6 +307,21 @@ export function Agenda() {
                 where={(k) => groupName(cls, k.sec, undefined, k.id)}
                 onAssign={(kidId, fromId) => assign(open.id, kidId, fromId)}
               />
+              {admin && (forceOn === open.id ? (
+                <ForceKidPicker
+                  key={`f${open.id}`}
+                  slot={open}
+                  kids={kids}
+                  where={(k) => groupName(cls, k.sec, undefined, k.id)}
+                  onForce={(kidId, note) => forceBook(open.id, kidId, note)}
+                  onClose={() => setForceOn(null)}
+                />
+              ) : (
+                <button className="btn ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setForceOn(open.id)}
+                  title="Senza controlli su maestra, classe e corsi: es. la mamma che vuole due colloqui per i suoi figli">
+                  Prenota forzando…
+                </button>
+              ))}
             </>
           )}
         </div>
