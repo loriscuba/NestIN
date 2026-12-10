@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Payer } from '@nestin/shared';
 import { SECTIONS, classOfKid, eur2, initials, isAdmin, useClasses, useCloud } from '@nestin/shared';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
@@ -10,6 +11,7 @@ import { VociManuali } from './PrestazioniUnaTantum';
 import { KidForm } from './KidForm';
 import { RettaScheda } from './RettaScheda';
 import { DEFAULT_MONTH, buildLines, monthOf } from '@nestin/shared';
+import { payerIssues } from '../fatturaPaCheck';
 
 export function Bambini() {
   const cls = useClasses();
@@ -69,6 +71,9 @@ export function Bambini() {
     if (!c) return `${secName} · senza classe`;
     return c.name.toLowerCase().startsWith(secName.toLowerCase()) ? c.name : `${secName} · ${c.name}`;
   };
+  /** Chi ha Fatturazione vede se l'intestatario fattura ha tutti i dati che lo SdI richiede. */
+  const billing = can('fatturazione');
+  const payerOk = (kidId: number) => !!payers[kidId] && payerIssues(payers[kidId]).length === 0;
   const etaTxt = (eta: string) => (eta && eta !== '—' ? ` · ${eta}` : '');
   const list = kids.filter((k) => k.name.toLowerCase().includes(q.trim().toLowerCase()));
   const found = kids.find((k) => k.id === selId);
@@ -97,7 +102,10 @@ export function Bambini() {
           <button key={k.id} className={`list-btn${selId === k.id ? ' sel' : ''}`} onClick={() => openKid(k.id)} aria-haspopup="dialog">
             <span className={`avatar ${k.sec}`} style={{ width: 48, height: 48, fontSize: 17 }}>{initials(k.name)}</span>
             <span style={{ display: 'flex', flexDirection: 'column' }}>
-              <b>{k.name}</b>
+              <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <b>{k.name}</b>
+                {billing && payerOk(k.id) && <span className="badge ok" style={{ fontSize: 11, padding: '1px 8px' }} title="Intestatario fattura completo">✓ Dati fattura</span>}
+              </span>
               <span className="muted small">
                 {place(k.id, k.sec)}{etaTxt(k.eta)}
                 {can('corsi') && (enrollments[k.id] ?? []).length > 0 && ` · ${(enrollments[k.id] ?? []).length} ${(enrollments[k.id] ?? []).length === 1 ? 'corso' : 'corsi'}`}
@@ -161,6 +169,7 @@ export function Bambini() {
             <div><div className="label">Contatto principale</div>{sel.contatto || '—'}{sel.email && <div className="small">{sel.email}</div>}</div>
             {(sel.contatto2 || sel.email2) && <div><div className="label">Secondo contatto</div>{sel.contatto2 || '—'}{sel.email2 && <div className="small">{sel.email2}</div>}</div>}
             <div><div className="label">Deleghe al ritiro</div>{sel.delega}</div>
+            {billing && <PayerBox payer={payers[sel.id]} />}
             <div><div className="label">Presenza oggi</div>{sel.present ? 'Presente dalle ' + sel.ingresso : 'Assente'}</div>
             <div>
               <div className="label">Corsi</div>
@@ -228,5 +237,33 @@ export function Bambini() {
         )}
       </Modal>
     </section>
+  );
+}
+
+/** Intestatario fattura nella scheda: i campi usati in fattura e cosa manca per lo SdI. */
+function PayerBox({ payer }: { payer?: Payer }) {
+  const issues = payerIssues(payer);
+  const row = (label: string, value?: string) => (
+    <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><span className="muted small" style={{ minWidth: 92 }}>{label}</span><span style={{ wordBreak: 'break-word' }}>{value?.trim() || '—'}</span></div>
+  );
+  return (
+    <div>
+      <div className="row" style={{ gap: 8 }}>
+        <span className="label">Intestatario fattura</span>
+        {issues.length === 0
+          ? <span className="badge ok">✓ Dati completi</span>
+          : <span className="badge warn">{payer ? 'Dati incompleti' : 'Mancante'}</span>}
+      </div>
+      {payer && (
+        <div className="small" style={{ display: 'grid', gap: 2, marginTop: 4 }}>
+          {row('Nome', payer.name)}
+          {row('Codice fiscale', payer.cf)}
+          {row('Indirizzo', payer.address)}
+          {row('CAP e comune', [payer.cap, payer.city].filter(Boolean).join(' ') + (payer.prov ? ` (${payer.prov})` : ''))}
+          {row('Email', payer.email)}
+        </div>
+      )}
+      {issues.length > 0 && <div className="small" style={{ color: 'var(--warn-fg)', marginTop: 4 }}>Da sistemare: {issues.join(', ')}. Si corregge da “Modifica dati”.</div>}
+    </div>
   );
 }
