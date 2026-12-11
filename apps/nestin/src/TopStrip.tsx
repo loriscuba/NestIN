@@ -72,7 +72,7 @@ export function TopStrip({ compact, dateLabel }: { compact: boolean; dateLabel: 
   const { slots } = useMeetings();
   const meteo = useMeteo();
 
-  const iscritti = kids.filter((k) => !k.soloCorsi);
+  const iscritti = kids;
   const presenti = iscritti.filter((k) => k.present).length;
   const assenze = kids.filter((k) => absMon[k.id]).length;
   const showColloqui = can('agenda') || can('colloqui');
